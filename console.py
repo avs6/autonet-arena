@@ -1,0 +1,484 @@
+"""Operate and observe the isolated 5G demo from a loopback-only console."""
+
+import asyncio
+import logging
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Literal
+from uuid import uuid4
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ValidationError, field_validator
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from anl4.faults.catalog import CATALOG
+from anl4.harness.runner import investigate
+from anl4.network.lab import ROOT, reset_lab, set_route, simulate_fault, snapshot
+from incident_report import brief, report_data, scorecard, seconds
+from anl4.harness.adapters.deepagents.model_config import (
+    OLLAMA_URL, OPENROUTER_URL, PROVIDER_LABELS, Settings, SettingsUpdate,
+    chat_model, check_key_transport, environment_key,
+)
+
+logger = logging.getLogger(__name__)
+SETTINGS_FILE = ROOT / ".console-settings.json"
+
+
+class FaultRequest(BaseModel):
+    fault: str
+
+    @field_validator("fault")
+    @classmethod
+    def known_fault(cls, value):
+        if value not in CATALOG:
+            raise ValueError("Unknown lab fault")
+        return value
+
+
+class RepairDecision(BaseModel):
+    proposal_id: str
+    decision: Literal["approve", "decline"]
+
+
+N6_REPAIR = {"device": "UPF", "prefix": "10.203.30.0/24", "next_hop": "10.203.20.2"}
+
+
+def repair_eligible(observation):
+    if not observation:
+        return False
+    n6 = observation["n6"]
+    return (
+        observation["ran"]["gnb_running"]
+        and observation["edge_running"]
+        and observation["impact"]["affected"] > 0
+        and observation["impact"]["unknown"] == 0
+        and any(entry["session"]["session_active"] for entry in observation["subscribers"])
+        and n6["edge_http_healthy"] and not n6["upf_http_healthy"]
+        and not n6["observed_routes"]
+        and n6["expected_route"] == {"dst": N6_REPAIR["prefix"], "gateway": N6_REPAIR["next_hop"]}
+    )
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def record(flow, source, title, detail, evidence=None):
+    flow.append({"at": timestamp(), "source": source, "title": title, "detail": detail, "evidence": evidence})
+
+
+def load_settings():
+    try:
+        return Settings.model_validate_json(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return Settings()
+    except (OSError, ValidationError):
+        logger.exception("Could not load console settings")
+        return Settings()
+
+
+def ollama_json(base_url, path, payload=None):
+    url = f"{base_url}{path}"
+    response = (
+        httpx.get(url, timeout=6, follow_redirects=False) if payload is None
+        else httpx.post(url, json=payload, timeout=6, follow_redirects=False)
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def store_settings(settings, verify_model):
+    if settings.provider == "ollama" and verify_model:
+        metadata = ollama_json(settings.base_url, "/api/show", {"model": settings.model})
+        if "tools" not in metadata.get("capabilities", []):
+            raise ValueError("Choose an installed Ollama model that supports tool calling.")
+    draft = SETTINGS_FILE.with_suffix(".tmp")
+    draft.write_text(settings.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    draft.replace(SETTINGS_FILE)
+
+
+def key_for(runtime, settings):
+    if settings.provider == "ollama":
+        return None
+    if runtime.credential and runtime.credential[0] == settings.identity:
+        return runtime.credential[1]
+    return environment_key(settings)
+
+
+def candidate_key(runtime, settings, payload):
+    supplied = payload.api_key.get_secret_value().strip() if payload.api_key else ""
+    if settings.provider == "ollama":
+        return None
+    return supplied or (environment_key(settings) if payload.clear_key else key_for(runtime, settings))
+
+
+def test_ping() -> str:
+    """Return a short acknowledgement for the synthetic connection test."""
+    return "ok"
+
+
+def test_model(settings, key):
+    started = time.monotonic()
+    with chat_model(settings, key, timeout=18, token_limit=256) as model:
+        result = model.bind_tools([test_ping]).invoke(
+            "Call the test_ping tool now. This is a connection test and no prose is needed."
+        )
+    return {
+        "elapsed_ms": round((time.monotonic() - started) * 1000),
+        "tool_call": any(call["name"] == "test_ping" for call in result.tool_calls),
+    }
+
+
+def local_write(request: Request):
+    origin = request.headers.get("origin")
+    expected = f"{request.url.scheme}://{request.url.netloc}"
+    if request.headers.get("x-anl4-console") != "1" or (origin and origin != expected):
+        raise HTTPException(403, "This action requires the local operator console.")
+
+
+async def diagnose_incident(runtime, incident, settings, key, flow):
+    incident["agent_started_at"] = timestamp()
+    record(flow, "agent", "Deep Agents picked up the incident",
+           f"{PROVIDER_LABELS[settings.provider]} · {settings.model}")
+    loop = asyncio.get_running_loop()
+
+    def emit(*args):
+        loop.call_soon_threadsafe(record, flow, *args)
+
+    try:
+        report = await asyncio.to_thread(investigate, settings, key, emit, incident["id"])
+    except Exception as error:
+        logger.warning("Deep Agents investigation failed (%s)", type(error).__name__)
+        incident.update(
+            status="review_needed",
+            summary="The investigation could not finish. Test the configured model in Settings.",
+        )
+        record(flow, "agent", "Investigation needs review", incident["summary"])
+    else:
+        incident.update(report)
+        titles = {"diagnosed": "Diagnosis published", "undetermined": "Diagnosis is inconclusive",
+                  "healthy": "Service recovered before investigation"}
+        detail = "See Agent findings for the diagnosis and its supporting evidence."
+        if report["status"] == "healthy":
+            detail = "The UE probe returned HTTP 200."
+        record(flow, "agent", titles[report["status"]], detail)
+        if report["status"] == "diagnosed" and repair_eligible(runtime.live["observation"]):
+            incident["repair"] = {
+                **N6_REPAIR, "id": uuid4().hex, "status": "awaiting approval",
+                "proposed_at": timestamp(),
+            }
+            record(flow, "agent", "N6 repair ready for review", "The fixed lab repair matches live route evidence.",
+                   {**N6_REPAIR, "observed": "Route missing"})
+    finally:
+        incident["agent_finished_at"] = timestamp()
+
+
+async def monitor(runtime):
+    state = runtime.live
+    failures = successes = 0
+    last_transition = None
+    first_failed_at = None
+    while True:
+        async with runtime.lab_lock:
+            try:
+                observation = await asyncio.to_thread(snapshot)
+            except Exception:
+                if state["error"] is None:
+                    logger.exception("Lab telemetry unavailable")
+                state["error"] = "Lab telemetry unavailable. Check the Compose services."
+                failures = successes = 0
+            else:
+                state.update(observation=observation, error=None, sampled_at=timestamp())
+                incident, simulation = state["incident"], state["simulation"]
+                transition = (id(simulation), simulation["phase"]) if simulation else None
+                if transition != last_transition:
+                    failures = successes = 0
+                    last_transition = transition
+                impact = observation["impact"]
+                failing = impact["affected"] > 0
+                healthy = not failing and impact["unknown"] == 0
+                repair = incident.get("repair") if incident else None
+                if repair and repair["status"] == "applied":
+                    healthy = healthy and any(route.get("gateway") == repair["next_hop"]
+                                              for route in observation["n6"]["observed_routes"])
+                failures = failures + 1 if failing else 0
+                successes = successes + 1 if healthy else 0
+                active_incident = incident and not incident.get("recovered_at")
+                paused = simulation and simulation["phase"] in {"applying", "resetting"}
+                if failures == 1 and not active_incident and not paused:
+                    first_failed_at = state["sampled_at"]
+                    if not simulation or simulation["phase"] == "recovered":
+                        state["flow"] = []
+                    record(state["flow"], "probe", "Subscriber probe failed",
+                           f"{impact['affected']} of {impact['total']} affected.", impact)
+                verification_started = (simulation or {}).get("repair_at") or (simulation or {}).get("reset_at")
+                if (simulation and simulation["phase"] == "recovering" and not healthy
+                    and (failures >= 3 or (seconds(verification_started, state["sampled_at"]) or 0) >= 30)):
+                    simulation.update(phase="error", error="Subscriber recovery could not be verified.")
+                    if repair and repair["status"] == "applied":
+                        repair["status"] = "verification failed"
+                    record(state["flow"], "probe", "Recovery check failed", simulation["error"],
+                           observation["ue_http"])
+                recovering = active_incident or simulation and simulation["phase"] in {"recovering", "injected"}
+                if successes == 1 and recovering:
+                    record(state["flow"], "probe", "Subscriber HTTP restored",
+                           "All subscribers passed the first round. Waiting for confirmation.", impact)
+                if successes >= 2:
+                    if active_incident:
+                        incident["recovered_at"] = timestamp()
+                    if repair and repair["status"] in {"applied", "awaiting approval"}:
+                        repair["status"] = "verified" if repair["status"] == "applied" else "expired"
+                    if simulation and simulation["phase"] in {"recovering", "injected"}:
+                        simulation.update(phase="recovered", recovered_at=timestamp())
+                    if successes == 2 and recovering:
+                        record(state["flow"], "probe", "Recovery verified",
+                               "All subscribers passed two consecutive rounds.", observation["subscribers"])
+                if (
+                    failures >= runtime.settings.failure_threshold
+                    and not active_incident
+                    and not paused
+                    and (runtime.investigation is None or runtime.investigation.done())
+                ):
+                    incident = {
+                        "id": uuid4().hex[:12],
+                        "opened_at": timestamp(),
+                        "first_failed_at": first_failed_at,
+                        "started_at": simulation.get("injected_at") if simulation and simulation["phase"] == "injected"
+                        else first_failed_at,
+                        "status": "investigating",
+                        "initial_probe": observation["ue_http"],
+                        "initial_impact": impact,
+                        "scenario": CATALOG.get((simulation or {}).get("fault"), {}).get("name", "Observed subscriber outage"),
+                        "model": runtime.settings.model,
+                        "provider": PROVIDER_LABELS[runtime.settings.provider],
+                    }
+                    state["incident"] = incident
+                    record(state["flow"], "probe", "Incident detected",
+                           f"{impact['affected']} of {impact['total']} affected after {failures} failed rounds.", impact)
+                    runtime.investigation = asyncio.create_task(
+                        diagnose_incident(runtime, incident, runtime.settings,
+                                          key_for(runtime, runtime.settings), state["flow"])
+                    )
+        await asyncio.sleep(2)
+
+
+async def run_lab_action(runtime, simulation, fault=None):
+    async with runtime.lab_lock:
+        try:
+            if fault:
+                await asyncio.to_thread(simulate_fault, fault)
+                simulation.update(phase="injected", injected_at=timestamp(), error=None)
+                record(runtime.live["flow"], "lab", "Fault applied", "The selected fault is active in the 5G lab.")
+            else:
+                await asyncio.to_thread(reset_lab)
+                simulation.update(phase="recovering", reset_at=timestamp(), error=None)
+                record(runtime.live["flow"], "lab", "Lab baseline restored", "The monitor now verifies subscriber recovery.")
+        except Exception:
+            logger.exception("Lab action failed")
+            message = "Fault could not be confirmed." if fault else "Reset could not be confirmed."
+            simulation.update(phase="error", error=message + " Check the console logs.")
+            record(runtime.live["flow"], "lab", "Lab action failed", simulation["error"])
+
+
+@asynccontextmanager
+async def lifespan(app):
+    runtime = app.state
+    runtime.live = {"observation": None, "incident": None, "simulation": None, "error": None, "flow": []}
+    runtime.settings = load_settings()
+    runtime.credential = None
+    runtime.lab_lock = asyncio.Lock()
+    runtime.settings_lock = asyncio.Lock()
+    runtime.investigation = runtime.operation = None
+    monitor_task = asyncio.create_task(monitor(runtime))
+    try:
+        yield
+    finally:
+        monitor_task.cancel()
+        await asyncio.gather(monitor_task, return_exceptions=True)
+        tasks = [task for task in (runtime.operation, runtime.investigation) if task]
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+
+@app.exception_handler(RequestValidationError)
+async def validate_request(request, error):
+    # Validation errors must never echo the request or the supplied credential.
+    return JSONResponse(
+        status_code=422, content={"detail": "Check the endpoint URL, model, and numeric settings."},
+    )
+
+
+@app.get("/api/status")
+async def status():
+    return {**app.state.live, "scorecard": scorecard(app.state.live), "settings": app.state.settings.model_dump()}
+
+
+@app.get("/api/faults")
+async def list_faults():
+    return CATALOG
+
+
+@app.post("/api/simulations", status_code=202, dependencies=[Depends(local_write)])
+async def start_simulation(payload: FaultRequest):
+    runtime = app.state
+    if runtime.operation and not runtime.operation.done():
+        raise HTTPException(409, "Wait for the current lab action to finish.")
+    if runtime.investigation and not runtime.investigation.done():
+        raise HTTPException(409, "Wait for the investigation to finish.")
+    if (runtime.live["simulation"] or {}).get("phase") == "recovering":
+        raise HTTPException(409, "Wait for subscriber recovery to be verified.")
+    observation = runtime.live["observation"]
+    if runtime.live["error"] or not observation or any(observation["impact"][key] for key in ("affected", "unknown")):
+        raise HTTPException(409, "Restore a healthy lab baseline before simulating a fault.")
+    simulation = {"fault": payload.fault, "phase": "applying", "requested_at": timestamp()}
+    runtime.live.update(simulation=simulation, incident=None, flow=[])
+    record(runtime.live["flow"], "operator", "Simulation requested", payload.fault.replace("-", " "))
+    runtime.operation = asyncio.create_task(run_lab_action(runtime, simulation, payload.fault))
+    return simulation
+
+
+@app.post("/api/reset", status_code=202, dependencies=[Depends(local_write)])
+async def reset_simulation():
+    runtime = app.state
+    if runtime.operation and not runtime.operation.done():
+        raise HTTPException(409, "Wait for the current lab action to finish.")
+    if runtime.investigation and not runtime.investigation.done():
+        raise HTTPException(409, "Wait for the investigation to finish.")
+    simulation = runtime.live["simulation"] or {}
+    if simulation.get("phase") == "recovering":
+        raise HTTPException(409, "Wait for subscriber recovery to be verified.")
+    simulation.update(phase="resetting", error=None)
+    repair = (runtime.live["incident"] or {}).get("repair")
+    if repair and repair["status"] == "awaiting approval":
+        repair["status"] = "expired"
+    runtime.live["simulation"] = simulation
+    record(runtime.live["flow"], "operator", "Reset requested", "The operator chose to restore the lab baseline.")
+    runtime.operation = asyncio.create_task(run_lab_action(runtime, simulation))
+    return simulation
+
+
+async def apply_approved_repair(runtime, proposal):
+    async with runtime.lab_lock:
+        flow = runtime.live["flow"]
+        simulation = runtime.live["simulation"] or {}
+        try:
+            current = await asyncio.to_thread(snapshot)
+            if not repair_eligible(current):
+                proposal["status"] = "stale"
+                record(flow, "lab", "Repair stopped", "Live preconditions no longer match the preview.")
+                return
+            await asyncio.to_thread(set_route, "repair")
+        except Exception:
+            logger.exception("Approved N6 repair failed")
+            proposal["status"] = "failed"
+            record(flow, "lab", "Repair failed", "Review the lab state before retrying.")
+        else:
+            proposal.update(status="applied", applied_at=timestamp())
+            simulation.update(phase="recovering", repair_at=proposal["applied_at"], error=None)
+            runtime.live["simulation"] = simulation
+            record(flow, "lab", "Approved N6 route restored", "Verifying the route and all subscriber probes.", N6_REPAIR)
+
+
+@app.post("/api/repair", status_code=202, dependencies=[Depends(local_write)])
+async def decide_repair(payload: RepairDecision):
+    runtime = app.state
+    incident = runtime.live["incident"] or {}
+    proposal = incident.get("repair")
+    if (
+        not proposal or proposal["id"] != payload.proposal_id or proposal["status"] != "awaiting approval"
+        or incident.get("recovered_at") or (runtime.operation and not runtime.operation.done())
+    ):
+        raise HTTPException(409, "This repair proposal is no longer pending.")
+    proposal.update(decision=payload.decision, decided_at=timestamp())
+    if payload.decision == "decline":
+        proposal["status"] = "declined"
+        record(runtime.live["flow"], "operator", "N6 repair declined", "No network change was made.")
+    else:
+        proposal["status"] = "applying"
+        record(runtime.live["flow"], "operator", "N6 repair approved", "Validating current route and reachability.")
+        runtime.operation = asyncio.create_task(apply_approved_repair(runtime, proposal))
+    return proposal
+
+
+@app.get("/api/incident/export")
+async def export_incident(format: Literal["brief", "json"] = "brief"):
+    state = app.state.live
+    if not state["incident"]:
+        raise HTTPException(404, "There is no current incident to export.")
+    name = "5g-incident-" + state["incident"]["id"]
+    if format == "json":
+        return JSONResponse(report_data(state), headers={"Content-Disposition": f'attachment; filename="{name}.json"'})
+    return Response(brief(state), media_type="text/markdown",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.md"'})
+
+
+@app.get("/api/settings")
+async def list_models():
+    runtime = app.state
+    settings = runtime.settings
+    result = {
+        "settings": settings.model_dump(), "endpoint": settings.base_url, "models": [],
+        "has_key": bool(key_for(runtime, settings)),
+        "defaults": {"ollama": OLLAMA_URL, "openrouter": OPENROUTER_URL, "openai": "https://api.openai.com/v1"},
+    }
+    if settings.provider != "ollama":
+        return result
+    try:
+        payload = await asyncio.to_thread(ollama_json, settings.base_url, "/api/tags")
+        result["models"] = sorted(model["name"] for model in payload.get("models", []))
+    except (httpx.HTTPError, ValueError):
+        result["error"] = "Ollama’s model list is unavailable. Enter a model name or test the connection."
+    return result
+
+
+@app.put("/api/settings", dependencies=[Depends(local_write)])
+async def update_settings(payload: SettingsUpdate):
+    runtime = app.state
+    settings = Settings.model_validate(payload.model_dump(exclude={"api_key", "clear_key"}))
+    async with runtime.settings_lock:
+        key = candidate_key(runtime, settings, payload)
+        try:
+            check_key_transport(settings, key)
+            verify = (settings.identity, settings.model) != (runtime.settings.identity, runtime.settings.model)
+            await asyncio.to_thread(store_settings, settings, verify)
+        except httpx.HTTPError as error:
+            raise HTTPException(400, "Could not verify the selected Ollama model at this endpoint.") from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        except OSError as error:
+            logger.exception("Could not save console settings")
+            raise HTTPException(500, "Could not save settings.") from error
+        runtime.settings = settings
+        if payload.api_key and payload.api_key.get_secret_value().strip() and settings.provider != "ollama":
+            runtime.credential = (settings.identity, key)
+        elif payload.clear_key or (runtime.credential and runtime.credential[0] != settings.identity):
+            runtime.credential = None
+    return settings
+
+
+@app.post("/api/settings/test", dependencies=[Depends(local_write)])
+async def test_settings(payload: SettingsUpdate):
+    settings = Settings.model_validate(payload.model_dump(exclude={"api_key", "clear_key"}))
+    key = candidate_key(app.state, settings, payload)
+    try:
+        check_key_transport(settings, key)
+        if settings.provider == "openrouter" and not key:
+            raise ValueError("Enter an OpenRouter API key or set OPENROUTER_API_KEY.")
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    try:
+        return await asyncio.to_thread(test_model, settings, key)
+    except Exception as error:
+        logger.warning("Model connection test failed (%s)", type(error).__name__)
+        raise HTTPException(502, "The model request failed. Check the base URL, model ID, and API key.") from error
+
+
+app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

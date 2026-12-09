@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5G Service Assurance · Expo</title>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/expo.css">
+  <link rel="stylesheet" href="/incident-extras.css">
+  <script src="/lab-api.js" defer></script>
+  <script src="/expo-map.js" defer></script>
+  <script src="/incident-extras.js" defer></script>
+  <script src="/expo.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="5G Service Assurance operator console"><span>5G</span> Service Assurance</a>
+    <div class="mast-actions">
+      <span id="connection" class="indicator" data-state="pending">Connecting</span>
+      <button type="button" id="motion" class="quiet" aria-pressed="false">Pause motion</button>
+      <button type="button" id="fullscreen" class="quiet">Full screen</button>
+      <a href="/" class="quiet">Operator console</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="opening" aria-labelledby="expo-title">
+      <div>
+        <h1 id="expo-title">Follow the <span>5G incident.</span></h1>
+        <p>Live subscriber traffic, diagnostic evidence, and agent activity in one view.</p>
+      </div>
+      <div class="control">
+        <label for="fault">Scenario</label>
+        <div class="actions">
+          <select id="fault" aria-describedby="scenario-detail">
+          </select>
+          <button type="button" id="simulate" class="primary" disabled>Simulate fault</button>
+          <button type="button" id="reset" class="quiet" disabled>Reset lab</button>
+        </div>
+        <p id="scenario-detail"></p>
+        <p id="action-message" role="status" hidden></p>
+      </div>
+    </section>
+
+    <section class="expo-story" aria-label="Incident progression">
+      <ol class="chapters">
+        <li id="chapter-fault"><i aria-hidden="true"></i><div><strong>Fault injected</strong><small>Awaiting simulation</small></div></li>
+        <li id="chapter-probe"><i aria-hidden="true"></i><div><strong>Probe detects</strong><small>Monitoring subscriber</small></div></li>
+        <li id="chapter-agent"><i aria-hidden="true"></i><div><strong>Agent investigates</strong><small>Awaiting incident</small></div></li>
+        <li id="chapter-diagnosis"><i aria-hidden="true"></i><div><strong>Diagnosis</strong><small>Awaiting evidence</small></div></li>
+        <li id="chapter-recovery"><i aria-hidden="true"></i><div><strong>Recovery verified</strong><small>Awaiting reset</small></div></li>
+      </ol>
+    </section>
+
+    <div id="fleet-view"></div>
+
+    <div class="stage-layout">
+      <section class="stage-panel" aria-labelledby="network-heading">
+        <div class="panel-top">
+          <div><h2 id="network-heading">Live 5G topology</h2><p id="network-story">Waiting for telemetry…</p></div>
+          <span id="probe-result" class="probe-result" data-state="pending">Awaiting probe</span>
+        </div>
+        <div class="map-scroll" tabindex="0" aria-label="Scrollable network map">
+          <div id="expo-map" class="map">
+            <canvas id="links" aria-hidden="true"></canvas>
+            <div class="map-band control-band"></div>
+            <div class="map-band user-band"></div>
+            <span class="plane-name control-name">Control plane</span>
+            <span class="plane-name user-name">User plane</span>
+            <article class="asset control-asset" id="map-amf" style="--x:29%;--y:24%">
+              <span class="asset-id">AMF</span><strong>Registration</strong><small id="amf-status">—</small>
+            </article>
+            <article class="asset control-asset" id="map-smf" style="--x:51%;--y:24%">
+              <span class="asset-id">SMF</span><strong>Session control</strong><small id="smf-status">—</small>
+            </article>
+            <article class="asset agent-asset" id="map-agent" style="--x:82%;--y:24%">
+              <span class="asset-id">AI</span><strong>Deep Agents</strong><small id="agent-node-status">Watching</small>
+            </article>
+            <article class="asset" id="map-ue" style="--x:10%;--y:69%">
+              <span class="asset-id">UE ×3</span><strong>Subscribers</strong><small id="ue-status">—</small>
+            </article>
+            <article class="asset" id="map-ran" style="--x:29%;--y:69%">
+              <span class="asset-id">RAN</span><strong>gNodeB</strong><small id="ran-status">UERANSIM</small>
+            </article>
+            <article class="asset" id="map-upf" style="--x:51%;--y:69%">
+              <span class="asset-id">UPF</span><strong>User plane</strong><small id="upf-status">—</small>
+            </article>
+            <article class="asset" id="map-router" style="--x:72%;--y:69%">
+              <span class="asset-id">IP</span><strong>Edge router</strong><small>N6 gateway</small>
+            </article>
+            <article class="asset" id="map-edge" style="--x:91%;--y:69%">
+              <span class="asset-id">APP</span><strong>Edge app</strong><small id="edge-status">—</small>
+            </article>
+            <span class="wire-label" style="--x:40%;--y:24%">N11</span>
+            <span class="wire-label" style="--x:29%;--y:46.5%">N2</span>
+            <span class="wire-label" style="--x:51%;--y:46.5%">N4</span>
+            <span class="wire-label" style="--x:19.5%;--y:69%">Uu</span>
+            <span class="wire-label" style="--x:40%;--y:69%">N3</span>
+            <span class="wire-label" id="n6-label" style="--x:61.5%;--y:69%">N6</span>
+            <span class="wire-label" style="--x:81.5%;--y:69%">LAN</span>
+          </div>
+        </div>
+        <div class="map-footer">
+          <span class="key control-key">Control signaling</span>
+          <span class="key user-key">Subscriber path</span>
+          <span class="key diagnostic-key">Agent evidence</span>
+          <span class="key fault-key">Interrupted path</span>
+        </div>
+      </section>
+
+      <section class="activity-panel" aria-labelledby="activity-heading">
+        <div class="panel-top">
+          <div><h2 id="activity-heading">Agent activity</h2><p id="provider">Waiting for model settings…</p></div>
+          <span id="agent-state" class="indicator" data-state="pending">Standby</span>
+        </div>
+        <div class="activity-body">
+          <ol class="checks" aria-label="Diagnostic checks">
+            <li id="check-session"><span class="check-icon" aria-hidden="true"></span><div><strong>Registration and PDU</strong><small>Awaiting incident</small></div></li>
+            <li id="check-edge"><span class="check-icon" aria-hidden="true"></span><div><strong>UPF and N6 reachability</strong><small>Awaiting incident</small></div></li>
+            <li id="check-n3"><span class="check-icon" aria-hidden="true"></span><div><strong>N3 GTP-U traffic</strong><small>Awaiting incident</small></div></li>
+            <li id="check-model"><span class="check-icon" aria-hidden="true"></span><div><strong>Model diagnosis</strong><small>Awaiting evidence</small></div></li>
+          </ol>
+          <div id="finding" class="finding" hidden>
+            <h3>Diagnosis</h3><p id="finding-text"></p>
+            <a href="/#incident-title">Inspect evidence in operator console</a>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="incident-controls"></div>
+
+    <section class="feed-panel" aria-labelledby="feed-heading">
+      <div class="panel-top"><h2 id="feed-heading">Live incident feed</h2><a href="/#incident-title">Full timeline</a></div>
+      <p id="feed-empty">Events appear here when a scenario runs.</p>
+      <ol id="feed" aria-label="Recent incident events"></ol>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5G Service Assurance</title>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/console.css">
+  <link rel="stylesheet" href="/incident-extras.css">
+  <script src="/lab-api.js" defer></script>
+  <script src="/topology.js" defer></script>
+  <script src="/incident-extras.js" defer></script>
+  <script src="/console.js" defer></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">5G</span> Service Assurance</div>
+      <div class="toolbar-actions">
+        <span id="connection" class="signal" data-health="pending">Connecting</span>
+        <a class="button secondary expo-link" href="/expo.html">Expo view</a>
+        <button class="button secondary" id="open-settings" type="button">Settings</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="page-heading">
+      <div>
+        <h1>5G operations console</h1>
+        <p>Open5GS standalone lab <span aria-hidden="true">·</span> <strong>Three simulated subscribers</strong></p>
+      </div>
+      <div class="model-label"><small>Investigation model</small><strong id="current-model">—</strong></div>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div id="fleet-view"></div>
+
+    <div class="workspace">
+      <section class="panel" aria-labelledby="topology-title">
+        <div class="panel-heading">
+          <h2 id="topology-title">Network topology</h2>
+          <div class="view-switch" role="group" aria-label="TM Forum topology overlay">
+            <button type="button" data-view="live" aria-pressed="false">Live</button>
+            <button type="button" data-view="anl3" aria-pressed="true">ANL3</button>
+            <button type="button" data-view="anl4" aria-pressed="false">ANL4</button>
+          </div>
+        </div>
+        <div class="topology-legend" aria-label="Topology legend">
+          <span class="key radio-key">Simulated access</span><span class="key control-key">Control plane</span>
+          <span class="key data-key">User plane</span><span class="key healthy-key">Healthy</span><span class="key fault-key">Impacted</span>
+          <a id="overlay-context" href="#autonomy-panel"></a>
+        </div>
+        <div class="topology" tabindex="0" aria-label="Scrollable 5G topology">
+          <div class="topology-map">
+            <div class="control-plane" aria-label="5G core control plane">
+              <button type="button" class="core-node amf" data-part="amf"><span class="node-icon">AM</span><span><strong>AMF</strong><small>Access &amp; mobility</small></span></button>
+              <button type="button" class="link n11" data-part="n11"><strong>N11</strong><small>SBI</small><i></i></button>
+              <button type="button" class="core-node smf" id="smf-node" data-part="smf"><span class="node-icon">SM</span><span><strong>SMF</strong><small>Session management</small></span></button>
+              <button type="button" class="core-services" data-part="services"><strong>Core services</strong><small>AUSF · UDM · UDR · NRF<br>SCP · PCF · NSSF · BSF</small></button>
+            </div>
+            <div class="control-legs">
+              <button type="button" class="n2" data-part="n2"><strong>N2</strong> NGAP</button>
+              <button type="button" class="n4" data-part="n4"><strong>N4</strong> PFCP</button>
+            </div>
+            <div class="data-plane" aria-label="Subscriber user plane">
+              <button type="button" class="node access-node" id="ue-node" data-part="ue">
+                <span class="node-icon">UE</span><strong>Subscriber</strong><small>UERANSIM UE</small><span class="node-state" id="registration">—</span>
+              </button>
+              <button type="button" class="link radio" id="radio-link" data-part="radio"><strong>Uu</strong><small>Simulated</small><i></i></button>
+              <button type="button" class="node access-node" id="gnb-node" data-part="gnb">
+                <span class="node-icon">RAN</span><strong>gNodeB</strong><small>UERANSIM gNB</small><span class="node-state" id="session">—</span>
+              </button>
+              <button type="button" class="link user-link" id="n3-link" data-part="n3"><strong>N3</strong><small>GTP-U</small><i></i></button>
+              <button type="button" class="node user-node" id="upf-node" data-part="upf">
+                <span class="node-icon">UP</span><strong>UPF</strong><small>Open5GS</small><span class="node-state" id="n6">—</span>
+              </button>
+              <button type="button" class="link user-link" id="n6-link" data-part="n6"><strong>N6</strong><small>IP</small><i></i></button>
+              <button type="button" class="node user-node" data-part="router">
+                <span class="node-icon">IP</span><strong>Edge router</strong><small>Linux forwarding</small>
+              </button>
+              <button type="button" class="link user-link" data-part="edge-link"><strong>LAN</strong><small>HTTP path</small><i></i></button>
+              <button type="button" class="node user-node" id="edge-node" data-part="edge">
+                <span class="node-icon">APP</span><strong>Edge app</strong><small>Data network</small><span class="node-state" id="edge">—</span>
+              </button>
+            </div>
+            <div id="topology-overlay" class="topology-overlay" aria-label="Autonomy responsibilities on the topology">
+              <span id="overlay-ue"></span><span id="overlay-core"></span><span id="overlay-path"></span><span id="overlay-edge"></span>
+            </div>
+          </div>
+        </div>
+        <section class="topology-inspector" id="topology-inspector" aria-label="Selected topology element">
+          <div><h3 id="detail-title">Subscriber · UERANSIM UE</h3><p id="detail-role"></p></div>
+          <dl id="detail-values"></dl>
+        </section>
+        <div class="probe-strip">
+          <span>Subscriber HTTP probe</span>
+          <strong id="http">—</strong>
+        </div>
+      </section>
+
+      <section class="panel simulation" aria-labelledby="simulate-title">
+        <div class="panel-heading"><h2 id="simulate-title">Fault simulation</h2></div>
+        <div class="simulation-body">
+          <label for="fault">Select a fault</label>
+          <select id="fault" aria-describedby="fault-description">
+          </select>
+          <p id="fault-description"></p>
+          <button class="button primary" id="simulate" type="button" disabled>Simulate fault</button>
+          <button class="button secondary" id="reset" type="button" disabled>Reset lab</button>
+          <p id="action-state" class="action-state" role="status">Waiting for lab telemetry…</p>
+        </div>
+      </section>
+    </div>
+
+    <div id="incident-controls"></div>
+
+    <section class="panel incident" aria-labelledby="incident-title">
+      <div class="panel-heading">
+        <div><h2 id="incident-title">Incident timeline</h2><p id="incident-state" role="status">Waiting for a fault</p></div>
+        <span id="incident-model" class="incident-model" hidden></span>
+      </div>
+      <ol class="timeline" aria-label="Incident stages">
+        <li id="stage-fault"><span class="step-dot" aria-hidden="true"></span><strong>Fault injected</strong><small>Awaiting simulation</small></li>
+        <li id="stage-detected"><span class="step-dot" aria-hidden="true"></span><strong>Probe detected failure</strong><small>Awaiting probe</small></li>
+        <li id="stage-agent"><span class="step-dot" aria-hidden="true"></span><strong>Agent picked it up</strong><small>Awaiting incident</small></li>
+        <li id="stage-result"><span class="step-dot" aria-hidden="true"></span><strong>Diagnosis</strong><small>Awaiting investigation</small></li>
+        <li id="stage-recovered"><span class="step-dot" aria-hidden="true"></span><strong>Recovery verified</strong><small>Awaiting reset</small></li>
+      </ol>
+      <div class="incident-flow">
+        <div class="flow-heading"><h3>Incident flow</h3><span id="flow-count"></span></div>
+        <p id="flow-empty">Run a fault simulation to see how the operator, subscriber probe, lab, and Deep Agents hand off the incident.</p>
+        <ol id="flow-events" aria-label="Incident events"></ol>
+      </div>
+      <div id="incident-report" class="report" hidden>
+        <div><h3>Agent findings</h3><div id="summary"></div></div>
+        <div><h3>Tool evidence</h3><ul id="evidence"></ul></div>
+      </div>
+    </section>
+
+    <section class="panel autonomy" id="autonomy-panel" aria-labelledby="autonomy-title">
+      <div class="panel-heading">
+        <div><h2 id="autonomy-title"></h2><p id="autonomy-description"></p></div>
+        <span id="autonomy-scope" class="mapping-scope"></span>
+      </div>
+      <ol id="autonomy-stages" class="autonomy-stages" aria-label="Responsibilities by operational stage"></ol>
+      <p class="autonomy-source">Scenario mapping for the demo. Formal AN levels are assessed per scenario. <a href="https://projects.tmforum.org/missions/autonomous-networks" target="_blank" rel="noopener">TM Forum AN level definitions</a></p>
+    </section>
+  </main>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <div class="settings-heading"><h2 id="settings-title">Agent settings</h2><button type="button" class="button secondary" id="close-settings">Close</button></div>
+      <p>Choose a tool-capable model. Saved settings apply to the next investigation.</p>
+      <label for="provider">Provider</label>
+      <select id="provider">
+        <option value="ollama">Ollama</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="openai">OpenAI-compatible</option>
+      </select>
+      <label for="endpoint">Base URL</label>
+      <input id="endpoint" type="url" maxlength="500" required aria-describedby="endpoint-hint">
+      <p id="endpoint-hint" class="form-hint"></p>
+      <label for="model">Model ID</label>
+      <input id="model" type="text" list="model-options" maxlength="200" required spellcheck="false">
+      <datalist id="model-options"></datalist>
+      <div id="credential-fields" class="credential-fields" hidden>
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false" aria-describedby="credential-hint">
+        <p id="credential-hint" class="form-hint">A pasted key is held in the server session. The endpoint receives lab evidence during investigations.</p>
+        <label class="check-row" id="clear-key-label" hidden><input id="clear-key" type="checkbox"> Clear the session key</label>
+      </div>
+      <div class="model-numbers">
+        <label>Temperature<input id="temperature" type="number" min="0" max="1" step="0.05" required></label>
+        <label>Failed probes to detect<input id="threshold" type="number" min="1" max="6" step="1" required></label>
+      </div>
+      <p id="settings-state" class="action-state" role="status"></p>
+      <div class="settings-actions">
+        <button class="button secondary" id="test-settings" type="button">Test connection</button>
+        <button class="button primary" id="save-settings" type="submit">Save settings</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
