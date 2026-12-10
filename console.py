@@ -36,6 +36,7 @@ from anl4.assurance.managed import ManagedIncidentTracker
 from anl4.api.ues import router as ues_router
 from anl4.api.live import router as live_router
 from anl4.api.lab_profiles import router as lab_profiles_router
+from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
 from anl4.domain.lab_profiles import templates as lab_profile_templates
 from anl4.domain.profile_store import LabProfileStore
 
@@ -311,6 +312,7 @@ async def collect_deployment_telemetry(runtime):
 async def lifespan(app):
     runtime = app.state
     runtime.inventory = InventoryStore(ROOT / ".inventory.sqlite3")
+    setup_fault_scenarios(runtime)
     runtime.lab_profiles = LabProfileStore(runtime.inventory.engine, lab_profile_templates())
     runtime.deployment_lock = asyncio.Lock()
     runtime.deployment_task = None
@@ -336,6 +338,8 @@ async def lifespan(app):
         telemetry_task.cancel()
         await asyncio.gather(monitor_task, resume_task, telemetry_task, return_exceptions=True)
         tasks = [task for task in (runtime.operation, runtime.investigation) if task]
+        if runtime.managed_scenario_task:
+            tasks.append(runtime.managed_scenario_task)
         if runtime.deployment_task:
             tasks.append(runtime.deployment_task)
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -530,4 +534,5 @@ app.include_router(deployments_router)
 app.include_router(ues_router)
 app.include_router(live_router)
 app.include_router(lab_profiles_router)
+app.include_router(fault_scenarios_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

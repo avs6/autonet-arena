@@ -1,0 +1,11 @@
+.fault-library{padding:1rem 1.25rem;margin-bottom:1rem}
+.fault-library h2,.fault-library h3{margin-bottom:.7rem}
+.fault-library .profile-controls>label{display:grid;gap:.25rem}
+.fault-library textarea{display:block;box-sizing:border-box;width:100%;min-height:15rem;margin-block:.6rem;padding:.7rem;background:var(--bg-0);color:var(--text-1);border:1px solid var(--line);border-radius:.45rem;font:inherit}
+.fault-library .scenario-health{display:flex;flex-wrap:wrap;gap:.75rem;list-style:none;padding:0}
+.fault-library .scenario-health li{border:1px solid var(--line);border-radius:.5rem;padding:.5rem .7rem}
+.fault-library .scenario-health [data-healthy=true]{color:var(--arena-green-bright)}
+.fault-library .scenario-health [data-healthy=false],.fault-library [data-error=true]{color:var(--fault-text)}
+.fault-library #scenario-events{max-height:16rem;overflow:auto}
+.fault-library #scenario-events li{padding-block:.14rem}
+.fault-library #scenario-command-error:empty{display:none}

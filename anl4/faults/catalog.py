@@ -19,3 +19,14 @@ CATALOG = {
     },
 }
 FAULTS = tuple(CATALOG)
+
+# Kept separate from the four legacy Compose controls.
+MANAGED_CATALOG = {
+    "fiber-cut": ("C-RAN fronthaul cut", "site"),
+    "upf-down": ("UPF stopped", "site"),
+    "gnb-down": ("gNodeB stopped", "cell"),
+    "edge-down": ("Edge app stopped", "site"),
+    "n3-blackhole": ("N3 link isolated", "cell"),
+    "n6-route-lost": ("UPF edge route withdrawn", "site"),
+    "return-route-lost": ("Router UE return route withdrawn", "site"),
+}

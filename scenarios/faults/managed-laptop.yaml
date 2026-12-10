@@ -1,0 +1,103 @@
+- id: west-fibre-upf
+  title: West C-RAN fibre cut and UPF outage
+  group: Multi-fault
+  faults:
+    - {fault: fiber-cut, target: cran-west, delay_s: 0}
+    - {fault: upf-down, target: cran-west, delay_s: 4}
+- id: east-fibre-upf
+  title: East C-RAN fibre cut and UPF outage
+  group: Multi-fault
+  faults:
+    - {fault: fiber-cut, target: cran-east, delay_s: 0}
+    - {fault: upf-down, target: cran-east, delay_s: 4}
+- id: west-fibre
+  title: West fronthaul cut
+  group: Transport
+  faults:
+    - {fault: fiber-cut, target: cran-west, delay_s: 0}
+- id: east-fibre
+  title: East fronthaul cut
+  group: Transport
+  faults:
+    - {fault: fiber-cut, target: cran-east, delay_s: 0}
+- id: seeded-fibre
+  title: Seeded C-RAN fronthaul cut
+  group: Transport
+  faults:
+    - {fault: fiber-cut, target: random, delay_s: 0}
+- id: west-upf
+  title: West UPF down
+  group: User plane
+  faults:
+    - {fault: upf-down, target: cran-west, delay_s: 0}
+- id: east-upf
+  title: East UPF down
+  group: User plane
+  faults:
+    - {fault: upf-down, target: cran-east, delay_s: 0}
+- id: seeded-upf
+  title: Seeded UPF outage
+  group: User plane
+  faults:
+    - {fault: upf-down, target: random, delay_s: 0}
+- id: west-cell
+  title: West primary gNodeB down
+  group: RAN
+  faults:
+    - {fault: gnb-down, target: west-1, delay_s: 0}
+- id: west-secondary
+  title: West secondary gNodeB down
+  group: RAN
+  faults:
+    - {fault: gnb-down, target: west-2, delay_s: 0}
+- id: east-cell
+  title: East gNodeB down
+  group: RAN
+  faults:
+    - {fault: gnb-down, target: east-1, delay_s: 0}
+- id: west-n3
+  title: West primary N3 isolated
+  group: Transport
+  faults:
+    - {fault: n3-blackhole, target: west-1, delay_s: 0}
+- id: east-n3
+  title: East N3 isolated
+  group: Transport
+  faults:
+    - {fault: n3-blackhole, target: east-1, delay_s: 0}
+- id: west-n6
+  title: West edge route lost
+  group: User plane
+  faults:
+    - {fault: n6-route-lost, target: cran-west, delay_s: 0}
+- id: east-n6
+  title: East edge route lost
+  group: User plane
+  faults:
+    - {fault: n6-route-lost, target: cran-east, delay_s: 0}
+- id: west-return
+  title: West return route lost
+  group: User plane
+  faults:
+    - {fault: return-route-lost, target: cran-west, delay_s: 0}
+- id: east-return
+  title: East return route lost
+  group: User plane
+  faults:
+    - {fault: return-route-lost, target: cran-east, delay_s: 0}
+- id: west-edge
+  title: West edge application down
+  group: Service
+  faults:
+    - {fault: edge-down, target: cran-west, delay_s: 0}
+- id: east-edge
+  title: East edge application down
+  group: Service
+  faults:
+    - {fault: edge-down, target: cran-east, delay_s: 0}
+- id: dual-edge
+  title: Staggered outages at both edges
+  group: Multi-fault
+  faults:
+    - {fault: edge-down, target: cran-west, delay_s: 0}
+    - {fault: edge-down, target: cran-east, delay_s: 4}

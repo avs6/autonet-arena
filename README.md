@@ -101,6 +101,16 @@ In **Lab profiles**, choose a template and enter a new name to **Save as**. Edit
 
 Run `uv run python -m anl4 up --lab-profile profile.yaml --plan-only` against the running console to preview the same YAML bundle from the CLI. Omit `--plan-only` to submit it after reviewing and confirming the preview.
 
+### Managed core fault scenarios
+
+Open **Fault scenarios** in the operator console and select **Deploy managed lab**. This starts a separate Docker stack from `scenarios/deployments/managed-laptop.yaml`. It has its own Open5GS control plane and MongoDB, two UPFs with separate N3 and N6 paths, three gNodeBs, and eight UEs. The SMF selects the UPF using the gNodeB's TAC. The SMF assigns addresses from a shared UE pool and each site routes responses through its own UPF. The original Compose lab runs alongside it.
+
+When all eight probes pass, choose **West C-RAN fibre cut and UPF outage**, set **C-RAN scope** to `cran-west`, enter seed `42`, and select **Run scenario**. The timeline shows the Docker fronthaul disconnect, UPF stop, independent probe detections, fault clearance, and restored UE probes. The score compares observed and expected affected cells and verifies recovery. It measures service impact, not model root cause accuracy.
+
+The YAML library in `scenarios/faults/` includes 20 scenarios built from seven mechanisms. Use the scenario editor to save a custom scenario or duplicate a built-in one. Completed runs and their answer keys are saved under `.anl4-runtime/fault-runs/`.
+
+For the live integration suite, set `ANL4_MANAGED_FAULT_TESTS=1` and run `uv run python -m unittest discover -s tests -p test_fault_scenarios.py -v`. The suite deploys the managed lab and runs one scenario at a time. Keep the console scenario runner idle during the suite. This path runs on a single Docker Engine. Multi-host placement, managed lab profile apply, and the remaining control plane, subscriber and load fault mechanisms are separate work.
+
 For a projector, open [Expo view](http://127.0.0.1:8184/expo.html) and select **Full screen**. Its animation reflects live probe state and diagnostic events. Green traces the user plane, blue traces signaling, gold carries tool evidence toward the agent, and red marks the interrupted path. **Pause motion** keeps the live status and timeline updating. The operator console has the settings, TM Forum overlays, and full incident evidence.
 
 ```sh
