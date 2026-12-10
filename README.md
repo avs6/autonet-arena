@@ -93,6 +93,18 @@ uv run python -m uvicorn console:app --host 127.0.0.1 --port 8184
 
 Open [the local console](http://127.0.0.1:8184). For remote viewing on a Linux VM, keep the console bound to loopback and forward port 8184 over SSH from the viewing computer. Run Docker, Ollama, and the console on that VM.
 
+### Serve the console on a trusted LAN
+
+The default launch accepts connections from this machine. For LAN use, set the laptop's Wi-Fi IPv4 address and its private subnet, then start Uvicorn with proxy headers disabled. PowerShell example:
+
+```powershell
+$env:ANL4_LAN_ADDRESS = "192.168.1.89"
+$env:ANL4_LAN_SUBNET = "192.168.1.0/24"
+uv run python -m uvicorn console:app --host 0.0.0.0 --port 8184 --no-proxy-headers
+```
+
+Open `http://192.168.1.89:8184/` from a device on that subnet. Replace both values if the laptop's network changes. HTTP and WebSocket clients are restricted to the configured subnet and loopback. LAN clients within that subnet can use the operator controls. This mode uses plain HTTP and is intended for a trusted LAN. If another device cannot connect, check Windows inbound TCP rules for port 8184 and the Wi-Fi access point's client isolation.
+
 ### Lab profiles
 
 In **Lab profiles**, choose a template and enter a new name to **Save as**. Edit the C-RAN and UE counts, then **Save version**. Changing the name with **Save version** renames the profile and keeps its history. Use **Use running network** to copy the current inventory into the selected draft. Save it as a new version or select **Discard edits**.

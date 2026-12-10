@@ -1,11 +1,13 @@
-"""Operate and observe the isolated 5G demo from a loopback-only console."""
+"""Operate and observe the isolated 5G demo from a local or LAN console."""
 
 import asyncio
 import logging
+import os
 import time
 from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from ipaddress import IPv4Address, IPv4Network
 from typing import Literal
 from uuid import uuid4
 
@@ -25,7 +27,7 @@ from anl4.harness.adapters.deepagents.model_config import (
     OLLAMA_URL, OPENROUTER_URL, PROVIDER_LABELS, Settings, SettingsUpdate,
     chat_model, check_key_transport, environment_key,
 )
-from anl4.api.security import local_write
+from anl4.api.security import ConsoleNetworkScope, local_write
 from anl4.api.inventory import router as inventory_router
 from anl4.api.deployments import router as deployments_router, resume_after_start
 from anl4.domain.store import InventoryStore
@@ -347,7 +349,20 @@ async def lifespan(app):
 
 
 app = FastAPI(title="AutoNet Arena", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+allowed_hosts = ["127.0.0.1", "localhost"]
+lan_address = os.environ.get("ANL4_LAN_ADDRESS")
+lan_subnet = os.environ.get("ANL4_LAN_SUBNET")
+if lan_address or lan_subnet:
+    if not lan_address or not lan_subnet:
+        raise ValueError("Set both ANL4_LAN_ADDRESS and ANL4_LAN_SUBNET for LAN access")
+    address = IPv4Address(lan_address)
+    subnet = IPv4Network(lan_subnet)
+    if (address not in subnet or not any(subnet.subnet_of(IPv4Network(private)) for private in
+                                       ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))):
+        raise ValueError("The console address must be in the configured private LAN subnet")
+    allowed_hosts.append(str(address))
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+app.add_middleware(ConsoleNetworkScope, lan_subnet=lan_subnet)
 
 
 @app.exception_handler(RequestValidationError)
