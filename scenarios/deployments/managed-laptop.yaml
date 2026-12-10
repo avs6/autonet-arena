@@ -1,0 +1,20 @@
+core: 10.64.0.0/24
+pool: 10.66.0.0/24
+sites:
+  - id: cran-west
+    tac: 1
+    fronthaul: 10.64.1.0/24
+    n3: 10.64.2.0/24
+    n6: 10.64.3.0/24
+    edge: 10.64.4.0/24
+    cells:
+      - {id: west-1, ues: 3}
+      - {id: west-2, ues: 2}
+  - id: cran-east
+    tac: 2
+    fronthaul: 10.64.5.0/24
+    n3: 10.64.6.0/24
+    n6: 10.64.7.0/24
+    edge: 10.64.8.0/24
+    cells:
+      - {id: east-1, ues: 3}
