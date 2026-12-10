@@ -4,15 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AutoNet Arena · Live show</title>
-  <link rel="stylesheet" href="/theme.css">
-  <link rel="stylesheet" href="/expo.css">
-  <link rel="stylesheet" href="/incident-extras.css">
-  <link rel="stylesheet" href="/deployments.css">
+  <link rel="stylesheet" href="/theme.css?v=2">
+  <link rel="stylesheet" href="/expo.css?v=3">
+  <link rel="stylesheet" href="/incident-extras.css?v=2">
+  <link rel="stylesheet" href="/ues.css?v=2">
+  <link rel="stylesheet" href="/deployments.css?v=3">
   <script src="/lab-api.js" defer></script>
-  <script src="/expo-map.js" defer></script>
-  <script src="/incident-extras.js" defer></script>
-  <script src="/expo.js" defer></script>
-  <script src="/deployments.js" defer></script>
+  <script src="/expo-map.js?v=3" defer></script>
+  <script src="/incident-extras.js?v=2" defer></script>
+  <script src="/ues.js?v=3" defer></script>
+  <script src="/expo.js?v=2" defer></script>
+  <script src="/deployments.js?v=3" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -31,7 +33,7 @@
         <h1 id="expo-title">Follow the <span>5G incident.</span></h1>
         <p>Live subscriber traffic, diagnostic evidence, and agent activity in one view.</p>
       </div>
-      <div class="control">
+      <div class="control" hidden>
         <label for="fault">Scenario</label>
         <div class="actions">
           <select id="fault" aria-describedby="scenario-detail">
@@ -54,13 +56,12 @@
       </ol>
     </section>
 
-    <div id="fleet-view"></div>
     <div id="managed-view" data-operator="false"></div>
 
     <div class="stage-layout">
       <section class="stage-panel" aria-labelledby="network-heading">
         <div class="panel-top">
-          <div><h2 id="network-heading">Live 5G topology</h2><p id="network-story">Waiting for telemetry…</p></div>
+          <div><h2 id="network-heading">Compose baseline path</h2><p id="network-story">Waiting for telemetry…</p></div>
           <span id="probe-result" class="probe-result" data-state="pending">Awaiting probe</span>
         </div>
         <div class="map-scroll" tabindex="0" aria-label="Scrollable network map">
@@ -80,7 +81,7 @@
               <span class="asset-id">AI</span><strong>Deep Agents</strong><small id="agent-node-status">Watching</small>
             </article>
             <article class="asset" id="map-ue" style="--x:10%;--y:69%">
-              <span class="asset-id">UE ×3</span><strong>Subscribers</strong><small id="ue-status">—</small>
+              <span class="asset-id">UE</span><strong>Baseline subscribers</strong><small id="ue-status">—</small>
             </article>
             <article class="asset" id="map-ran" style="--x:29%;--y:69%">
               <span class="asset-id">RAN</span><strong>gNodeB</strong><small id="ran-status">UERANSIM</small>
@@ -132,6 +133,7 @@
     </div>
 
     <div id="incident-controls"></div>
+    <div id="fleet-view"></div>
 
     <section class="feed-panel" aria-labelledby="feed-heading">
       <div class="panel-top"><h2 id="feed-heading">Live incident feed</h2><a href="/#incident-title">Full timeline</a></div>

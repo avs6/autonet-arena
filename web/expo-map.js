@@ -12,7 +12,7 @@ const expoMap = (() => {
   const colorToken = (name) => palette.getPropertyValue(name).trim();
   const colors = {
     control: colorToken("--signal"),
-    user: colorToken("--lime-bright"),
+    user: colorToken("--plane-user"),
     error: colorToken("--fault"),
     idle: "#4a5248",
     evidence: colorToken("--evidence"),

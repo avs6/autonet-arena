@@ -1,0 +1,25 @@
+:root{color-scheme:dark;color:var(--text-1);background:var(--bg-0);--muted:var(--text-2);--line:var(--bg-2);--accent:var(--arena-green-bright);--accent-light:var(--bg-2);--control:var(--plane-control);--green:var(--arena-green-bright);--green-light:var(--bg-2);--red:var(--fault);--red-light:var(--bg-2)}
+body{background:var(--bg-0);color:var(--text-1)}
+.toolbar,.panel,.secondary,.view-switch [aria-pressed=true],#flow-events li>div,dialog{background:var(--bg-1);color:var(--text-1)}
+.view-switch,.autonomy-stages li,.incident-flow,details,.node,.core-services{background:var(--bg-2);color:var(--text-1)}
+.topology{background:var(--bg-1)}
+.core-node{background:var(--bg-2);color:var(--plane-control);border-color:var(--plane-control)}
+.core-node small,.core-services small,.node small{color:var(--text-2)}
+.core-services,.node{border-color:var(--line)}.node strong{color:var(--text-1)}
+.access-node{background:var(--bg-2);border-color:var(--plane-control)}
+.node-icon,.access-node .node-icon,.user-node .node-icon{background:var(--bg-1);color:var(--plane-control)}
+.user-node .node-icon{color:var(--plane-user)}
+.link.user-link,.data-key{color:var(--plane-user)}.data-key{--key-color:var(--plane-user)}
+.control-legs button{background:var(--bg-1);color:var(--plane-control);border-color:var(--plane-control)}
+.topology-overlay span,.mapping-scope,.incident-model,.role-label,.role-label[data-role=live],.role-label[data-role=operator]{background:var(--bg-2);color:var(--text-1)}
+.autonomy[data-level=anl4] .mapping-scope{background:var(--bg-2);color:var(--auto)}
+.timeline .step-dot{background:var(--bg-2);border-color:var(--text-2)}
+.timeline [data-stage=done] strong{color:var(--arena-green-bright)}
+.timeline [data-stage=active] strong{color:var(--agent)}
+.flow-source{background:var(--bg-2);color:var(--text-1)}
+select,input{background:var(--bg-2);border-color:var(--line);color:var(--text-1)}
+.secondary{border-color:var(--line)}.secondary:hover:not(:disabled){background:var(--bg-2)}
+.primary{color:var(--button-ink)}
+.notice,.node[data-health=failed],.core-node[data-health=failed]{background:var(--bg-2);color:var(--fault);border-color:var(--fault)}
+dialog::backdrop{background:var(--scrim)}
+input[readonly]{background:var(--bg-2)}

@@ -326,7 +326,9 @@ async function submitSettings(testing) {
 
 byId("fault").addEventListener("change", updateFaultDescription);
 byId("simulate").addEventListener("click", () => labAction("/api/simulations", { fault: byId("fault").value }));
-byId("reset").addEventListener("click", () => labAction("/api/reset"));
+byId("reset").addEventListener("click", () => {
+  if (window.confirm("Reset the Compose lab and clear the current fault?")) labAction("/api/reset");
+});
 byId("open-settings").addEventListener("click", openSettings);
 byId("close-settings").addEventListener("click", () => byId("settings-dialog").close());
 byId("settings-dialog").addEventListener("close", () => { byId("api-key").value = ""; });

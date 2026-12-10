@@ -235,7 +235,9 @@ function describeScenario() {
 
 element("fault").addEventListener("change", describeScenario);
 element("simulate").addEventListener("click", () => labAction("/api/simulations", { fault: element("fault").value }));
-element("reset").addEventListener("click", () => labAction("/api/reset"));
+element("reset").addEventListener("click", () => {
+  if (window.confirm("Reset the Compose lab and clear the current fault?")) labAction("/api/reset");
+});
 element("fullscreen").addEventListener("click", async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();

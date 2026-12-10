@@ -107,7 +107,9 @@ def subscriber_observation(subscriber):
         probe = subscriber_probe(subscriber)
     except (RuntimeError, subprocess.TimeoutExpired, ValueError):
         probe = {"status": "unavailable"}
-    return {"subscriber": subscriber, "session": session, "probe": probe}
+    _, _, imsi = subscriber_services(subscriber)
+    return {"subscriber": subscriber, "imsi": imsi.removeprefix("imsi-"),
+            "session": session, "probe": probe}
 
 
 def snapshot():

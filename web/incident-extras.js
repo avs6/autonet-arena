@@ -1,7 +1,5 @@
 const incidentExtras = (() => {
-  const fleet = document.getElementById("fleet-view");
   const controls = document.getElementById("incident-controls");
-  fleet.innerHTML = '<section class="fleet-panel" aria-label="Subscriber impact"><div><h2>Subscriber impact</h2><strong id="fleet-count">Awaiting probes</strong></div><ul id="fleet-list"></ul></section>';
   controls.innerHTML = `<div class="incident-extras">
     <section class="extras-panel" aria-labelledby="score-title">
       <div class="extras-heading"><h2 id="score-title">Incident scorecard</h2><div id="report-links" hidden>
@@ -26,39 +24,11 @@ const incidentExtras = (() => {
   </div>`;
   const element = (id) => document.getElementById(id);
   let current;
-  let lastFleet;
   let busy = false;
   let error = "";
   let settledId;
 
-  function renderFleet(observation) {
-    const impact = observation?.impact;
-    const subscribers = observation?.subscribers || [];
-    const signature = JSON.stringify(subscribers.map(({ subscriber, probe, session }) => [
-      subscriber, probe.status, session.session_active, session.registered,
-    ]));
-    if (lastFleet === signature) return;
-    lastFleet = signature;
-    element("fleet-count").textContent = impact
-      ? impact.affected + " of " + impact.total + " affected" + (impact.unknown ? " · " + impact.unknown + " unknown" : "")
-      : "Awaiting probes";
-    element("fleet-count").dataset.state = !impact || impact.unknown ? "pending" : impact.affected ? "fault" : "healthy";
-    element("fleet-list").replaceChildren(...subscribers.map(({ subscriber, probe, session }) => {
-      const item = document.createElement("li");
-      const name = document.createElement("strong");
-      const detail = document.createElement("small");
-      name.textContent = subscriber;
-      item.dataset.state = probe.status === "healthy" ? "healthy" : probe.status === "unavailable" ? "pending" : "fault";
-      detail.textContent = probe.status === "healthy" ? "HTTP " + probe.http_status
-        : probe.status === "missing_tunnel" ? session.registered ? "Registered · no PDU" : "No UE tunnel"
-        : probe.status === "unavailable" ? "Probe unavailable" : "HTTP unavailable";
-      item.append(name, detail);
-      return item;
-    }));
-  }
-
   function render(state) {
-    renderFleet(state.error ? null : state.observation);
     element("report-links").hidden = !state.incident;
     for (const key of ["detect", "diagnose", "approval", "recover"]) {
       const seconds = state.scorecard?.[key];

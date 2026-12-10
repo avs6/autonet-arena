@@ -89,7 +89,7 @@ h1 span { color: var(--lime-bright); }
 .key { display: inline-flex; align-items: center; gap: .35rem; }
 .key::before { content: ""; width: .49rem; height: .49rem; border-radius: 50%; background: var(--key); }
 .control-key { --key: var(--signal); }
-.user-key { --key: var(--lime-bright); }
+.user-key { --key: var(--plane-user); }
 .diagnostic-key { --key: var(--gold); }
 .fault-key { --key: var(--red); }
 .activity-body { padding: .85rem .9rem; }
@@ -119,6 +119,16 @@ h1 span { color: var(--lime-bright); }
 #feed li[data-source="agent"] .feed-meta span { color: var(--signal); }
 #feed li[data-source="tool"] .feed-meta span { color: var(--gold); }
 #feed li[data-source="probe"] .feed-meta span { color: var(--lime-bright); }
+.opening{margin-bottom:.7rem}
+.opening .control{display:none}
+.opening h1{font-size:clamp(1.8rem,3vw,3.1rem)}
+.ue-panel{padding:.65rem .8rem}
+.ue-panel .ue-tools{display:none}
+.ue-panel .ue-list{height:6.8rem}
+.ue-panel .ue-list-status{display:none}
+.managed-panel{padding:.8rem}
+.managed-flow{min-height:8rem}
+.managed-cells{max-height:10rem}
 @keyframes beacon { 50% { opacity: .45; } }
 body.motion-paused .chapters i, body.motion-paused .check-icon { animation: none; }
 @media (prefers-reduced-motion: reduce) {

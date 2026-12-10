@@ -95,6 +95,7 @@ def sample() -> dict:
                 probe = managed.get(f"probe-{entity_id}")
                 blocks[entity_id] = {
                     "status": container.status, "gnb_id": container.labels.get("anl4.gnb"),
+                    "imsis": [value for value in container.labels.get("anl4.imsis", "").split(",") if value],
                     "expected_ues": len(container.labels.get("anl4.imsis", "").split(",")),
                     "probe": _last_probe(probe) if probe else {"status": "unavailable", "probes": []},
                 }
