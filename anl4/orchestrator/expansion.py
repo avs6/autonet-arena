@@ -95,6 +95,15 @@ def _updated(document, entities):
     return result
 
 
+def trim_ues(document: InventoryDocument, gnb_id: str, count: int) -> InventoryDocument:
+    subscribers = {entity.id: entity.imsi for entity in document.entities if isinstance(entity, Subscriber)}
+    ues = sorted((entity for entity in document.entities if isinstance(entity, UE)
+                  and entity.gnb_id == gnb_id and entity.labels.get(MANAGED) == "true"),
+                 key=lambda ue: subscribers[ue.subscriber_id])
+    removed = {key for ue in ues[count:] for key in (ue.id, ue.subscriber_id)}
+    return _updated(document, [entity for entity in document.entities if entity.id not in removed])
+
+
 def remove_expansion(document: InventoryDocument, gnb_id: str) -> InventoryDocument:
     by_id = {entity.id: entity for entity in document.entities}
     gnb = by_id.get(gnb_id)

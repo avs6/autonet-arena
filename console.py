@@ -35,6 +35,9 @@ from anl4.telemetry.bus import TelemetryBus
 from anl4.assurance.managed import ManagedIncidentTracker
 from anl4.api.ues import router as ues_router
 from anl4.api.live import router as live_router
+from anl4.api.lab_profiles import router as lab_profiles_router
+from anl4.domain.lab_profiles import templates as lab_profile_templates
+from anl4.domain.profile_store import LabProfileStore
 
 logger = logging.getLogger(__name__)
 SETTINGS_FILE = ROOT / ".console-settings.json"
@@ -308,6 +311,7 @@ async def collect_deployment_telemetry(runtime):
 async def lifespan(app):
     runtime = app.state
     runtime.inventory = InventoryStore(ROOT / ".inventory.sqlite3")
+    runtime.lab_profiles = LabProfileStore(runtime.inventory.engine, lab_profile_templates())
     runtime.deployment_lock = asyncio.Lock()
     runtime.deployment_task = None
     runtime.deployment_job = {"status": "idle"}
@@ -345,6 +349,12 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 @app.exception_handler(RequestValidationError)
 async def validate_request(request, error):
     # Validation errors must never echo the request or the supplied credential.
+    if request.url.path.startswith("/api/lab-profiles"):
+        fields = []
+        for issue in error.errors():
+            location = ".".join(str(part) for part in issue["loc"][1:])
+            fields.append(f"{location or 'Profile'}: {issue['msg']}")
+        return JSONResponse(status_code=422, content={"detail": "; ".join(fields[:5])})
     return JSONResponse(
         status_code=422, content={"detail": "Check the endpoint URL, model, and numeric settings."},
     )
@@ -519,4 +529,5 @@ app.include_router(inventory_router)
 app.include_router(deployments_router)
 app.include_router(ues_router)
 app.include_router(live_router)
+app.include_router(lab_profiles_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

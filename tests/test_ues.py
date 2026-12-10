@@ -13,6 +13,7 @@ class UEViewTests(unittest.TestCase):
         managed = sorted((entity for entity in document.entities if entity.kind == "subscriber"
                           and entity.labels.get("anl4.managed") == "true"), key=lambda entity: entity.imsi)
         sample = {"at": "2026-12-09T00:00:00Z", "ue_blocks": {"block": {
+            "gnb_id": "gnb-test",
             "imsis": [entity.imsi for entity in managed],
             "probe": {"at": "2026-12-09T00:00:00Z", "probes": [
                 {"status": "healthy", "source_ip": "10.45.0.10", "http_status": 200},

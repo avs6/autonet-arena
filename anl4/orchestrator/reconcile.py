@@ -250,6 +250,9 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
                             if child:
                                 driver.remove_container(child)
                             driver.remove_container(block)
+                            retired = sorted(set(block.labels.get("anl4.imsis", "").split(",")) - desired_imsis - {""})
+                            if retired:
+                                driver.mongo_eval(remove_js(retired))
                             block = None
                             containers.pop(block_id, None)
                         if block is None:

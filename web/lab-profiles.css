@@ -1,0 +1,21 @@
+.lab-profiles { padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.lab-profiles h2, .lab-profiles h3 { margin: 0 0 .65rem; }
+.lab-profiles h3 { font-size: .9rem; }
+.profile-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-block: .7rem; }
+.profile-controls > label { min-width: 9rem; }
+.profile-fields { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.lab-profiles label { display: grid; gap: .3rem; }
+.profile-cran { border: 1px solid var(--line); border-radius: .65rem; margin-block: .7rem; padding: .7rem; }
+.profile-cran legend { color: var(--arena-green-bright); padding-inline: .4rem; }
+.profile-cran table { width: 100%; border-collapse: collapse; text-align: left; }
+.profile-cran td, .profile-cran th { padding: .28rem; }
+.profile-cran th { color: var(--text-2); font-size: .78rem; }
+.profile-cran td:nth-child(2) { width: 8rem; }
+.profile-cran td:last-child { width: 1%; }
+.profile-cran input[type=number], .profile-controls input[type=number] { max-width: 8rem; }
+.profile-versions { display: grid; gap: .4rem; padding-left: 1.6rem; }
+.profile-versions button { margin-left: .45rem; }
+.profile-dialog { max-width: min(42rem, 95vw); width: 100%; }
+.profile-dialog .profile-controls { justify-content: end; }
+#profile-message[data-error=true] { color: var(--fault-text); }
+#profile-diff { max-height: 21rem; overflow: auto; background: var(--bg-0); padding: .7rem; }

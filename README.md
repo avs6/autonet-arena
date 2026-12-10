@@ -93,6 +93,14 @@ uv run python -m uvicorn console:app --host 127.0.0.1 --port 8184
 
 Open [the local console](http://127.0.0.1:8184). For remote viewing on a Linux VM, keep the console bound to loopback and forward port 8184 over SSH from the viewing computer. Run Docker, Ollama, and the console on that VM.
 
+### Lab profiles
+
+In **Lab profiles**, choose a template and enter a new name to **Save as**. Edit the C-RAN and UE counts, then **Save version**. Changing the name with **Save version** renames the profile and keeps its history. Use **Use running network** to copy the current inventory into the selected draft. Save it as a new version or select **Discard edits**.
+
+**Preview deployment** compares a saved version with the current desired inventory. Review the changes and choose **Apply to laptop** to submit them. If the profile or inventory changes after the preview, preview it again. The current shared core supports only its existing C-RAN, UPF count, and Compose subscribers. Larger designs can be saved and exchanged as YAML, and the preview reports which settings prevent deployment.
+
+Run `uv run python -m anl4 up --lab-profile profile.yaml --plan-only` against the running console to preview the same YAML bundle from the CLI. Omit `--plan-only` to submit it after reviewing and confirming the preview.
+
 For a projector, open [Expo view](http://127.0.0.1:8184/expo.html) and select **Full screen**. Its animation reflects live probe state and diagnostic events. Green traces the user plane, blue traces signaling, gold carries tool evidence toward the agent, and red marks the interrupted path. **Pause motion** keeps the live status and timeline updating. The operator console has the settings, TM Forum overlays, and full incident evidence.
 
 ```sh

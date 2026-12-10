@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from anl4.api.inventory import etag, revision_header, translate
 from anl4.api.security import local_write
-from anl4.domain.store import InventoryConflict
+from anl4.domain.store import InventoryConflict, InventoryNotFound
 from anl4.orchestrator.expansion import append_ues, expand, remove_expansion
 from anl4.orchestrator.reconcile import collect, managed, reconcile
 from anl4.domain.models import GNodeB, UE
@@ -45,7 +45,7 @@ def _active(runtime):
     return runtime.deployment_task is not None and not runtime.deployment_task.done()
 
 
-async def _run(runtime, reason: str):
+async def _run(runtime, reason: str, lab_profile: str | None = None):
     async with runtime.deployment_lock:
         job = runtime.deployment_job
         job.update(status="running", started_at=_now())
@@ -59,14 +59,19 @@ async def _run(runtime, reason: str):
                 runtime.deployment_actual = await asyncio.to_thread(collect, runtime.inventory)
             except Exception:
                 logger.exception("Could not refresh deployment status after reconciliation")
+            if lab_profile and result["status"] == "ready":
+                try:
+                    await asyncio.to_thread(runtime.lab_profiles.mark_applied, lab_profile)
+                except Exception:
+                    logger.exception("Could not record the applied lab profile")
             job.update(status=result["status"], result=result,
                        error="; ".join(f"{key}: {reason}" for key, reason in result["failures"].items()) or None,
                        finished_at=_now())
 
 
-def _schedule(runtime, reason: str):
+def _schedule(runtime, reason: str, lab_profile: str | None = None):
     runtime.deployment_job = {"status": "queued", "reason": reason, "queued_at": _now()}
-    runtime.deployment_task = asyncio.create_task(_run(runtime, reason))
+    runtime.deployment_task = asyncio.create_task(_run(runtime, reason, lab_profile))
     return runtime.deployment_job
 
 
@@ -164,7 +169,7 @@ async def add_expansion(payload: ExpansionRequest, request: Request, response: R
     return {**result, "gnb_id": payload.gnb_id, "ue_count": payload.ue_count}
 
 
-async def _edit_expansions(request, response, expected, reason, edit):
+async def _edit_expansions(request, response, expected, reason, edit, lab_profile=None):
     runtime = request.app.state
     if _active(runtime):
         raise HTTPException(409, "A deployment job is already running.")
@@ -181,9 +186,9 @@ async def _edit_expansions(request, response, expected, reason, edit):
             if gnbs > 60 or ues > 2000:
                 raise ValueError("The driver supports up to 60 managed gNodeBs and 2,000 managed UEs")
             revision = await asyncio.to_thread(runtime.inventory.replace, desired, expected)
-        except (InventoryConflict, ValueError) as error:
+        except (InventoryConflict, InventoryNotFound, ValueError) as error:
             translate(error)
-        job = _schedule(runtime, reason)
+        job = _schedule(runtime, reason, lab_profile)
     etag(response, revision)
     return {"revision": revision, "job": job}
 

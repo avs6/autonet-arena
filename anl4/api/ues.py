@@ -26,7 +26,7 @@ def build_rows(document, sample: dict, observation: dict | None) -> list[dict]:
     for block in sample.get("ue_blocks", {}).values():
         probes = block.get("probe", {}).get("probes", [])
         for imsi, probe in zip(block.get("imsis", []), probes):
-            probes_by_imsi[imsi] = (probe, block.get("probe", {}).get("at") or sample.get("at"))
+            probes_by_imsi[(block.get("gnb_id"), imsi)] = (probe, block.get("probe", {}).get("at") or sample.get("at"))
 
     legacy = {entry.get("imsi"): entry for entry in (observation or {}).get("subscribers", [])}
 
@@ -45,7 +45,7 @@ def build_rows(document, sample: dict, observation: dict | None) -> list[dict]:
             pdu_session = session.get("session_active")
             probe_at = observation.get("sampled_at") if probe else None
         else:
-            probe, probe_at = probes_by_imsi.get(imsi, ({}, None))
+            probe, probe_at = probes_by_imsi.get((ue.gnb_id, imsi), ({}, None))
             # A tunnel IP proves an established PDU session. A failed HTTP probe
             # alone says nothing reliable about registration or session state.
             registered = True if probe.get("source_ip") else None
