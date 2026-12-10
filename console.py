@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
@@ -24,6 +25,14 @@ from anl4.harness.adapters.deepagents.model_config import (
     OLLAMA_URL, OPENROUTER_URL, PROVIDER_LABELS, Settings, SettingsUpdate,
     chat_model, check_key_transport, environment_key,
 )
+from anl4.api.security import local_write
+from anl4.api.inventory import router as inventory_router
+from anl4.api.deployments import router as deployments_router, resume_after_start
+from anl4.domain.store import InventoryStore
+from anl4.orchestrator.reconcile import summarize_sample
+from anl4.collectors.live import sample as sample_deployment
+from anl4.telemetry.bus import TelemetryBus
+from anl4.assurance.managed import ManagedIncidentTracker
 
 logger = logging.getLogger(__name__)
 SETTINGS_FILE = ROOT / ".console-settings.json"
@@ -132,13 +141,6 @@ def test_model(settings, key):
         "elapsed_ms": round((time.monotonic() - started) * 1000),
         "tool_call": any(call["name"] == "test_ping" for call in result.tool_calls),
     }
-
-
-def local_write(request: Request):
-    origin = request.headers.get("origin")
-    expected = f"{request.url.scheme}://{request.url.netloc}"
-    if request.headers.get("x-anl4-console") != "1" or (origin and origin != expected):
-        raise HTTPException(403, "This action requires the local operator console.")
 
 
 async def diagnose_incident(runtime, incident, settings, key, flow):
@@ -285,9 +287,31 @@ async def run_lab_action(runtime, simulation, fault=None):
             record(runtime.live["flow"], "lab", "Lab action failed", simulation["error"])
 
 
+async def collect_deployment_telemetry(runtime):
+    while True:
+        try:
+            sample = await asyncio.to_thread(sample_deployment)
+            sample["managed_incident_events"] = runtime.managed_tracker.observe(
+                sample, ready=runtime.deployment_job["status"] == "ready")
+            await asyncio.to_thread(runtime.telemetry_bus.publish_sample, sample)
+            runtime.deployment_telemetry.append(sample)
+            runtime.deployment_actual = summarize_sample(sample, runtime.inventory.revision())
+        except Exception:
+            logger.exception("Deployment telemetry collection failed")
+        await asyncio.sleep(10)
+
+
 @asynccontextmanager
 async def lifespan(app):
     runtime = app.state
+    runtime.inventory = InventoryStore(ROOT / ".inventory.sqlite3")
+    runtime.deployment_lock = asyncio.Lock()
+    runtime.deployment_task = None
+    runtime.deployment_job = {"status": "idle"}
+    runtime.deployment_telemetry = deque(maxlen=120)
+    runtime.deployment_actual = None
+    runtime.telemetry_bus = TelemetryBus(ROOT / ".anl4-runtime" / "telemetry")
+    runtime.managed_tracker = ManagedIncidentTracker()
     runtime.live = {"observation": None, "incident": None, "simulation": None, "error": None, "flow": []}
     runtime.settings = load_settings()
     runtime.credential = None
@@ -295,13 +319,20 @@ async def lifespan(app):
     runtime.settings_lock = asyncio.Lock()
     runtime.investigation = runtime.operation = None
     monitor_task = asyncio.create_task(monitor(runtime))
+    resume_task = asyncio.create_task(resume_after_start(runtime))
+    telemetry_task = asyncio.create_task(collect_deployment_telemetry(runtime))
     try:
         yield
     finally:
         monitor_task.cancel()
-        await asyncio.gather(monitor_task, return_exceptions=True)
+        resume_task.cancel()
+        telemetry_task.cancel()
+        await asyncio.gather(monitor_task, resume_task, telemetry_task, return_exceptions=True)
         tasks = [task for task in (runtime.operation, runtime.investigation) if task]
+        if runtime.deployment_task:
+            tasks.append(runtime.deployment_task)
         await asyncio.gather(*tasks, return_exceptions=True)
+        runtime.inventory.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -481,4 +512,6 @@ async def test_settings(payload: SettingsUpdate):
         raise HTTPException(502, "The model request failed. Check the base URL, model ID, and API key.") from error
 
 
+app.include_router(inventory_router)
+app.include_router(deployments_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

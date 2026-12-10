@@ -1,0 +1,21 @@
+name: us-dev-small
+seed: 42
+profile: dev-small
+regions: auto
+core:
+  amf_per_region: 1
+  smf_per_region: 1
+cran:
+  count: 1
+  placement: top-us-metros
+  upf_mode: distributed-per-cran
+  upfs_per_cran: [1, 1]
+cell_sites:
+  per_cran: [1, 1]
+  radius_km: [3, 8]
+ues:
+  count: 3
+  per_ue_process: 3
+  probe_sample: 1.0
+rollout:
+  batch_size: 10

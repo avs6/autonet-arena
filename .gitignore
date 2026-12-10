@@ -1,4 +1,6 @@
 .venv/
 __pycache__/
 .console-settings.json
+.inventory.sqlite3*
+.anl4-runtime/
 .console-settings.tmp

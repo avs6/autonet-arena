@@ -4,9 +4,10 @@ const ambr = {
     uplink: { value: NumberInt(100), unit: NumberInt(2) },
 };
 
-for (const index of [1, 2, 3]) {
-    const imsi = "99970000000000" + index;
-    lab.subscribers.updateOne({ imsi }, {
+const imsis = globalThis.ANL4_IMSIS || [1, 2, 3].map(index => "99970000000000" + index);
+let inserted = 0;
+for (const imsi of imsis) {
+    const result = lab.subscribers.updateOne({ imsi }, {
         $setOnInsert: {
             schema_version: NumberInt(1),
             imsi,
@@ -50,4 +51,6 @@ for (const index of [1, 2, 3]) {
             __v: NumberInt(0),
         },
     }, { upsert: true });
+    inserted += result.upsertedCount;
 }
+print(JSON.stringify({ requested: imsis.length, inserted }));

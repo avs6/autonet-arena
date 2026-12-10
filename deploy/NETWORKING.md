@@ -1,0 +1,20 @@
+# VM network layout
+
+The laptop keeps `10.96.0.0/11` for managed fronthaul because Docker Desktop's default bridge already owns `172.17.0.0/16`. The dedicated Linux VM reserves **all of `172.17.0.0/16`** for ANL4 fronthaul, split into 256 `/24` C-RAN networks. A C-RAN shares one bridge across its cell sites; gNodeB addresses use the high part of each `/24`, and UE process containers use Docker-assigned addresses below it. This pool does not contain UE tunnel addresses: the current Open5GS subscriber pool is `10.45.0.0/16`.
+
+Before first deployment, configure Docker's default bridge and automatic network pool away from `172.17.0.0/16`. [Docker documents `bip` for the default bridge](https://docs.docker.com/engine/network/drivers/bridge/) and [`default-address-pools` for automatic network allocation](https://docs.docker.com/engine/network/). `docker-daemon-17217.json.example` is an example to merge with the VM's existing `/etc/docker/daemon.json`; check every existing host route and network before restarting Docker. Then set the variables in `vm.env.example` and run `uv run python deploy/check_host.py`. The check refuses deployment if an unrelated Docker network overlaps the reserved pool.
+
+Start on **one Linux VM**. Add a second VM only after measuring registration rate, UE probe round time, memory, and network throughput on the first. The driver must then route resources by host and verify SCTP N2 (`38412`), UDP GTP-U N3 (`2152`), UDP PFCP N4 (`8805`), SBI, and N6 return paths across hosts.
+
+An attachable [Swarm overlay](https://docs.docker.com/engine/network/drivers/overlay/) is the first multi-host transport to test; Docker recommends `/24` overlay networks and documents the required `2377/tcp`, `7946/tcp+udp`, and `4789/udp` host ports. Test SCTP association, GTP-U data, PFCP association, and actual UE HTTP probes before placing functions on different VMs. [Macvlan](https://docs.docker.com/engine/network/drivers/macvlan/) is an alternative only when the physical network supplies the required layer-2/VLAN connectivity and host-to-container communication has been designed explicitly. Neither transport is assumed to work without those checks.
+
+## Deployment sequence and scale gates
+
+| Stage | Placement | Acceptance evidence |
+| --- | --- | --- |
+| Laptop | Compose core, one Compose gNodeB, two managed gNodeBs, 6–10 total UEs | `uv run python -m deploy.acceptance --ues 9` passes; stop one managed gNodeB, observe a three-UE incident, restore it, and observe two healthy rounds. |
+| VM baseline | Same topology on one Linux Docker VM; `172.17.0.0/16` belongs to ANL4 | `check_host.py` passes before creating networks; all attach, PDU, and UE-tunnel HTTP checks pass. |
+| VM ramp | Keep core, RAN, UPF and edge on the first VM | Try 25, 50, 100, then more UEs; grow C-RAN sites in steps of 10, 25, 50 and 100. Record success rate, probe round duration, registration time, CPU, memory, network count and N3/N6 throughput at each step. Stop the ramp on failed end-to-end probes or resource exhaustion and retain the last passing size. |
+| Two-VM trial | Keep control plane and database on VM1; place one C-RAN's gNodeBs, UE processes and UPF on VM2 | Prove N2 SCTP, N3 GTP-U, N4 PFCP, SBI discovery, N6 return route and UE HTTP from VM2. Compare probe and attach times with the single-VM baseline before moving more sites. |
+
+The current Docker driver creates **local bridge networks** and connects to one Engine. Multi-host placement requires a driver change: add a `host_id` to placement, use one Docker client per host, create shared attachable networks with the chosen transport, render addresses from the same inventory, and reconcile each host separately. A second VM is therefore a planned capacity expansion, not a feature of the current commit. Swarm is a network and scheduling option here; it does not by itself make Open5GS state or the agent service highly available. Put both Docker bridges outside `172.17.0.0/16` so the reserved C-RAN pool is usable on either host.

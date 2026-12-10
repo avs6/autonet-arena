@@ -7,8 +7,8 @@ Status: draft plan · 2026-12-09 · `plan.md` (v1) stays the reference for the o
 1. **Separate the agent framework from the network.** The lab never imports agent code. Any agent harness (Deep Agents today; Claude Agent SDK, LangGraph, OpenAI Agents, a vendor product, or a plain rules engine tomorrow) plugs in through one versioned contract.
 2. **A real data model** of a mobile network: cell sites with gNodeBs, C-RAN hub sites with one or more UPFs (or a shared regional UPF), regional cores with AMF/SMF, transport links, data networks and edge apps — each with geographic coordinates.
 3. **No simulation: every element is a real running function.** Each gNodeB, UPF, SMF, AMF and UE in the inventory is a real Open5GS / UERANSIM process in its own container, with real N2/N3/N4/N6 traffic. The same code runs two deployment profiles:
-   - `dev-small` — this repo on a laptop or small VM: 1–2 C-RAN sites, 2–4 gNodeBs, 1–2 UPFs, 3–20 UEs.
-   - `server-national` — a dedicated ~512 GB RAM host: target ~100 C-RAN sites, ~1,000 gNodeBs, ~10,000 UEs. Actual ceilings are measured, not assumed (§6.6).
+   - `dev-small` laptop acceptance profile — the three existing Compose UEs plus two managed gNodeBs with three UEs each: **nine UEs, three gNodeBs total**. Allow a six to ten UE run by adjusting managed block sizes. Prove attach, PDU session, N3/N6 HTTP probe, managed gNodeB fault detection, and recovery before expanding.
+   - `server-national` — first deploy on **one dedicated Linux Docker VM**. Start with the laptop topology, then ramp in measured steps (10, 25, 50, 100 C-RAN sites). The target is ~100 C-RAN sites, ~1,000 gNodeBs, ~10,000 UEs, subject to real capacity measurements (§6.6). Add a second VM only when a measured bottleneck calls for one; the orchestrator needs an explicit host placement driver and cross-host path tests before distributing functions.
 4. **Edit the network live from the web console**: add or move UEs, gNodeBs, UPFs, SMFs, sites. The orchestrator turns each edit into real containers, networks and subscriber records.
 5. **Random fault injection** on the real lab (seeded and reproducible), with a recorded answer key used to score each diagnosis.
 6. **TM Forum autonomy levels as real behaviour.** **L3 (default): human in the loop is mandatory** for every change. **L4: the system executes automatically** within approved intent and policy, with humans supervising and handling escalations (§9).
@@ -19,6 +19,12 @@ Status: draft plan · 2026-12-09 · `plan.md` (v1) stays the reference for the o
 11. **Operations realism:** login and roles, approvals from Slack/Teams/ServiceNow, maintenance windows, customer complaints, network slicing, and non-fault use cases such as energy saving (§13.9–13.14).
 
 Non-goals for v2: a synthetic or digital-twin simulator, radio propagation or RF modelling (UERANSIM simulates the radio link only logically), real UE mobility/handover.
+
+### Deployment and address profiles
+
+The laptop keeps its Docker Desktop default bridge and uses `10.96.0.0/11` for managed fronthaul. The dedicated VM reserves **the whole `172.17.0.0/16` for managed fronthaul**, split into `/24` networks, one per C-RAN (256 available C-RAN bridge networks). Configure Docker's default bridge and automatic pools elsewhere before starting ANL4; run `deploy/check_host.py` to reject overlaps. UE tunnel pools, core, N3 and N6 networks use separate address space. See `deploy/NETWORKING.md` and `deploy/vm.env.example`.
+
+For a later second VM, use an attachable Swarm overlay as the first transport candidate; consider macvlan only where the physical VLAN design supports it. Before placing functions on separate hosts, demonstrate SCTP N2, GTP-U N3, PFCP N4, SBI discovery, N6 return routes, and end-to-end UE HTTP probes on the selected network. Do not equate a connected Docker overlay with a working 5G user plane. Keep the control plane and subscriber database on the first VM initially; distribute RAN/UPF only after those tests. Record actual host CPU, memory, registration rate, probe time, and network throughput at every ramp step.
 
 ## 2. Review of the current project
 

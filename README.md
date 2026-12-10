@@ -8,6 +8,35 @@ The live lab controller is in `anl4/network/lab.py`. `labctl.py` remains the CLI
 
 `anl4/faults/catalog.py` is the single list of the four real fixtures, their display names, and descriptions. The console serves it at `/api/faults`; both browser views populate their scenario selector from that endpoint.
 
+## Milestone 1 desired inventory
+
+`anl4/domain` defines typed regions, core/C-RAN/cell sites, gNodeBs, cells, network functions, data networks, edge apps, links, subscribers, UEs, and the later intent, slice, maintenance, ticket, runbook and identity entities. The inventory is desired state only. Its `deployment.status` remains `planned`; the live Compose lab continues to run independently until the Milestone 2 orchestrator exists.
+
+The scenario generator reads `scenarios/dev-small.yaml` or `scenarios/server-national.yaml` and writes a portable inventory YAML file. The national profile deterministically generates 100 C-RAN sites, 1,005 gNodeBs and cells, 10,000 UEs and subscribers, and 1,360 nonoverlapping core, N3, N6, fronthaul and UE-pool subnets with seed 42. These are planned records, not a measured host capacity or running containers.
+
+```sh
+uv run python -m anl4.domain.scenario dev-small
+uv run python -m anl4.domain.scenario server-national --output national-inventory.yaml
+```
+
+The bundled `anl4/domain/us_metros_2024.csv` joins the [2024 Census CBSA Gazetteer coordinates](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_cbsa_national.zip) to [2024 Census metropolitan population estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/metro/totals/cbsa-est2024-alldata.csv) by CBSA code. It contains the 387 metropolitan areas with matching records, ordered by estimated population. Scenario generation works offline from this bundled file.
+
+The loopback console now serves a revisioned SQLite inventory API:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/inventory/summary`, `/api/inventory?kind=gnb&limit=100&offset=0` | Counts and paginated entities. |
+| `GET /api/inventory/{id}`, `/api/inventory/address-plan`, `/api/inventory/changes` | One entity, assigned subnets, and revision history. |
+| `GET /api/inventory/scenarios`, `POST /api/inventory/scenarios/{name}/preview` | Discover and preview a generated scenario without saving it. |
+| `POST /api/inventory/scenarios/{name}/load` | Replace desired inventory with a scenario. |
+| `GET /api/inventory/export`, `POST /api/inventory/import` | Export and import full inventory YAML. |
+| `POST /api/inventory`, `PUT /api/inventory/{id}`, `DELETE /api/inventory/{id}` | Create, update, and delete an entity. |
+| `POST /api/inventory/bulk` | Apply up to 2,000 edits with one revision and one final graph validation. |
+
+Writes require `X-ANL4-Console: 1` and `If-Match: "<revision>"`; read the current revision from `/api/inventory/summary` or the `ETag` response header. A stale revision returns 409. Edits validate relationships and retain existing subnet assignments. The SQLite file is `.inventory.sqlite3` in the repo root and is ignored by Git. Inventory writes do not operate Docker.
+
+`dev-small` describes the running Compose core, one gNodeB, three UEs, the `10.203.x` networks, and the `10.45.0.0/16` UE pool. Deployment observations live in a separate SQLite table and are omitted from inventory YAML exports. Plain inventory writes reject managed elements; use the deployment expansion API for those. Remove managed expansions before loading or importing a different inventory.
+
 ## Run the lab
 
 Use Docker Engine with Compose, Linux SCTP and TUN support, Python 3.12, and Ollama. On Windows, use Docker Desktop’s Linux engine. The Compose stack uses private networks and publishes no lab service ports. Subscriber credentials are public synthetic test values. The subscriber database persists across ordinary Compose restarts.
@@ -19,6 +48,38 @@ python labctl.py status
 ```
 
 Repeat the tunnel probe after the subscriber has registered and established its session. Services `probe`, `probe2`, and `probe3` each run in their corresponding subscriber’s network namespace. A healthy result includes `"interface": "uesimtun0"`, a source IP in the `10.45.0.0/16` subscriber pool, and `"http_status": 200`.
+
+### Expand the live RAN (Milestone 2)
+
+Start the Compose lab and console first. The reconciler adds labeled Docker resources to the running lab: one fronthaul network per C-RAN, one container per managed gNodeB, a UERANSIM process for each block of up to 100 consecutive synthetic UEs, and a probe fleet beside each UE process. It provisions subscriber records in Open5GS before starting UEs. The existing three subscriber Compose lab keeps running. Managed resources are recreated from the SQLite desired inventory when the console restarts.
+
+For the laptop acceptance run, stop the console, then run `uv run python -m deploy.laptop_demo --apply` and restart the console. This creates two managed gNodeBs with three UEs each: **nine real UEs across three gNodeBs** including the Compose baseline. Use `--ues 6` through `--ues 10` to change the total; pass the same total to `uv run python -m deploy.acceptance --ues 10` after the console starts. The acceptance check verifies UE HTTP paths, AMF registrations, and the N6 route. The profile command replaces the current managed expansions, so export desired inventory first if you need to keep a custom layout. On this laptop, managed fronthaul uses `10.96.0.0/11`; its Docker default bridge continues to use `172.17.0.0/16`.
+
+Read the current revision, then add a gNodeB and 20 UEs:
+
+```sh
+curl -s http://127.0.0.1:8184/api/inventory/summary
+curl -X POST http://127.0.0.1:8184/api/deployments/expansions \
+  -H 'Content-Type: application/json' -H 'X-ANL4-Console: 1' -H 'If-Match: "0"' \
+  -d '{"gnb_id":"gnb-demo-1","ue_count":20}'
+curl -s http://127.0.0.1:8184/api/deployments
+curl -s 'http://127.0.0.1:8184/api/deployments/telemetry?history=5'
+```
+
+Use the revision returned by `/api/inventory/summary` in `If-Match`; the value above is illustrative. The add request returns a queued job. Poll `/api/deployments` until its job is `ready`; `actual.healthy_ues` then counts real HTTP 200 probes over UE tunnels. Telemetry samples every 10 seconds from the AMF, SMF and UPF Prometheus endpoints, UERANSIM `nr-cli`, probe fleet logs, Docker network state, and the N6 route. `/api/deployments/telemetry?history=120` returns up to 20 minutes of samples. A manual `POST /api/deployments/reconcile` is idempotent after a successful deployment.
+
+The telemetry bus also exposes typed events at `/api/telemetry/events?limit=100` and persists Parquet batches under `.anl4-runtime/telemetry/`. The Parquet `ts` column is UTC.
+
+Remove the expansion with the current revision:
+
+```sh
+curl -X DELETE http://127.0.0.1:8184/api/deployments/expansions/gnb-demo-1 \
+  -H 'X-ANL4-Console: 1' -H 'If-Match: "1"'
+```
+
+The delete job removes only labeled resources that are no longer needed and the provisioned dynamic subscribers. The dev-small driver currently uses the existing Compose Open5GS core and N6 services. It rejects managed AMF, SMF and UPF entries rather than reporting them as deployed. Telemetry includes NF logs, Docker events and container resource readings; `/api/incidents/managed` shows incidents raised from managed UE probe failures. The managed flow panel in the operator console can stop or restore a managed gNodeB, and the expo view shows its UE impact. The original three-UE incident monitor still covers the Compose subscribers.
+
+The dedicated Linux VM profile reserves **all of `172.17.0.0/16` for managed fronthaul**, divided into `/24` networks per C-RAN. Move Docker's default bridge and automatic pools outside that range before deploying. Run `uv run python deploy/check_host.py` on the VM. [VM networking and a possible second VM](deploy/NETWORKING.md) describe the Swarm overlay and macvlan acceptance checks. The current orchestrator is single-host; cross-host placement is a planned implementation gate, not an assumed feature.
 
 ## Start the browser console
 
