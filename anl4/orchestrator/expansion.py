@@ -59,6 +59,13 @@ def expand(document: InventoryDocument, gnb_id: str, count: int) -> InventoryDoc
         Link(id=f"link-n3-{gnb_id}", name=f"{gnb_id} N3", a=gnb_id, b="nf-upf-live",
              link_type="N3", labels=managed),
     ])
+    additions.extend(_new_ues(document, gnb_id, location, count))
+    return _updated(document, [*document.entities, *additions])
+
+
+def _new_ues(document, gnb_id, location, count):
+    additions = []
+    managed = {MANAGED: "true"}
     suffixes = [int(entity.imsi[-9:]) for entity in document.entities if isinstance(entity, Subscriber)
                 and entity.imsi.startswith("999700")]
     first_number = max(100001, max(suffixes, default=100000) + 1)
@@ -71,7 +78,18 @@ def expand(document: InventoryDocument, gnb_id: str, count: int) -> InventoryDoc
             UE(id=f"ue-dynamic-{number}", name=f"Dynamic UE {number}", subscriber_id=subscriber_id,
                gnb_id=gnb_id, location=location, labels=managed),
         ])
-    result = InventoryDocument(scenario=document.scenario, entities=[*document.entities, *additions])
+    return additions
+
+
+def append_ues(document: InventoryDocument, gnb_id: str, count: int) -> InventoryDocument:
+    gnb = next((entity for entity in document.entities if entity.id == gnb_id), None)
+    if not isinstance(gnb, GNodeB) or gnb.labels.get(MANAGED) != "true":
+        raise ValueError(f"Choose a managed gNodeB: {gnb_id}")
+    return _updated(document, [*document.entities, *_new_ues(document, gnb_id, gnb.location, count)])
+
+
+def _updated(document, entities):
+    result = InventoryDocument(scenario=document.scenario, entities=entities)
     result.address_plan = allocate(result, document.address_plan)
     validate_plan(result.address_plan)
     return result

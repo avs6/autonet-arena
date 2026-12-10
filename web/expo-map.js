@@ -14,7 +14,7 @@ const expoMap = (() => {
     control: colorToken("--signal"),
     user: colorToken("--plane-user"),
     error: colorToken("--fault"),
-    idle: "#4a5248",
+    idle: colorToken("--link-idle"),
     evidence: colorToken("--evidence"),
   };
   let geometry = {};

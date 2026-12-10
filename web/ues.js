@@ -19,9 +19,8 @@
   const state = root.querySelector("#ue-state");
   const gnb = root.querySelector("#ue-gnb");
   const rowHeight = 56;
-  let total = 0;
-  let sequence = 0;
-  let timer;
+  let fleet;
+  let filtered = [];
 
   const dialog = document.createElement("dialog");
   dialog.className = "ue-detail";
@@ -73,44 +72,50 @@
     return item;
   }
 
-  async function refresh() {
-    const current = ++sequence;
+  function renderWindow() {
     const offset = Math.max(0, Math.floor(list.scrollTop / rowHeight) - 2);
-    const params = new URLSearchParams({offset: String(offset), limit: "30"});
-    if (search.value.trim()) params.set("q", search.value.trim());
-    if (state.value) params.set("state", state.value);
-    if (gnb.value.trim()) params.set("gnb", gnb.value.trim());
-    try {
-      const response = await fetch(`/api/ues?${params}`, {cache: "no-store"});
-      if (!response.ok) throw new Error(`UE feed returned ${response.status}`);
-      const data = await response.json();
-      if (current !== sequence) return;
-      total = data.total;
+    const page = filtered.slice(offset, offset + 30);
+    const total = filtered.length;
       const top = document.createElement("div");
       top.style.height = `${offset * rowHeight}px`;
       const bottom = document.createElement("div");
-      bottom.style.height = `${Math.max(0, total - offset - data.ues.length) * rowHeight}px`;
+      bottom.style.height = `${Math.max(0, total - offset - page.length) * rowHeight}px`;
       const focusedId = document.activeElement?.dataset.ueId;
-      rows.replaceChildren(top, ...data.ues.map(tile), bottom);
+      rows.replaceChildren(top, ...page.map(tile), bottom);
       if (focusedId) {
         rows.querySelector(`[data-ue-id="${CSS.escape(focusedId)}"]`)?.focus({preventScroll: true});
       }
-      const counts = data.summary;
+  }
+
+  function refresh() {
+      if (!fleet) return;
+      const query = search.value.trim().toLowerCase();
+      const site = gnb.value.trim().toLowerCase();
+      filtered = Object.values(fleet.ues).filter(ue =>
+        (!site || ue.gnb.toLowerCase().includes(site)) && (!state.value || ue.state === state.value) &&
+        (!query || [ue.id, ue.name, ue.imsi, ue.gnb, ue.cran, ue.upf]
+          .some(value => value?.toLowerCase().includes(query))));
+      filtered.sort((a, b) => a.gnb.localeCompare(b.gnb) || a.id.localeCompare(b.id));
+      list.scrollTop = Math.min(list.scrollTop, Math.max(0, filtered.length * rowHeight - list.clientHeight));
+      renderWindow();
+      const counts = fleet.summary;
       summary.textContent = `${counts.ues} UEs · ${counts.registered} registered · ${counts.probes_ok} probes OK`;
       const headline = document.getElementById("network-summary");
       if (headline) headline.textContent = summary.textContent;
-      status.textContent = total ? `${total} matching UEs · select a tile for live details` : "No UEs match this filter";
-    } catch (error) {
-      if (current === sequence) status.textContent = `UE feed unavailable: ${error.message}`;
-    }
+      status.textContent = filtered.length ? `${filtered.length} matching UEs · select a tile for details` : "No UEs match this filter";
   }
 
-  list.addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(refresh, 75); });
+  list.addEventListener("scroll", renderWindow);
   for (const field of [search, state, gnb]) field.addEventListener(field === state ? "change" : "input", () => {
     list.scrollTop = 0;
-    clearTimeout(timer);
-    timer = setTimeout(refresh, 200);
+    refresh();
   });
-  refresh();
-  setInterval(refresh, 5000);
+  arenaLive.subscribe((snapshot, connected, changed) => {
+    if (!connected) {
+      status.textContent = "Live connection interrupted";
+      return;
+    }
+    fleet = snapshot;
+    if (changed.has("ues") || changed.has("summary")) refresh();
+  });
 })();

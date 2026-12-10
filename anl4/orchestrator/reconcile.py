@@ -13,6 +13,7 @@ from anl4.orchestrator.render import gnb_config, provision_js, remove_js, ue_con
 
 
 MANAGED = "anl4.managed"
+fronthaul_ip = DockerDriver.fronthaul_ip
 
 
 def managed(entity) -> bool:
@@ -22,12 +23,12 @@ def managed(entity) -> bool:
 def _blocks(ues: list[UE], subscribers: dict[str, Subscriber], gnb_id: str, size: int = 100):
     ordered = sorted(ues, key=lambda ue: int(subscribers[ue.subscriber_id].imsi))
     result = []
-    for index in range(0, len(ordered), size):
-        chunk = ordered[index:index + size]
-        imsis = [subscribers[ue.subscriber_id].imsi for ue in chunk]
-        if any(int(right) != int(left) + 1 for left, right in zip(imsis, imsis[1:])):
-            raise ValueError(f"UEs at {gnb_id} need consecutive IMSIs within each process block")
-        result.append((f"ue-block-{gnb_id}-{index // size + 1}", chunk, imsis))
+    for ue in ordered:
+        imsi = subscribers[ue.subscriber_id].imsi
+        if not result or len(result[-1][2]) >= size or int(imsi) != int(result[-1][2][-1]) + 1:
+            result.append((f"ue-block-{gnb_id}-{len(result) + 1}", [], []))
+        result[-1][1].append(ue)
+        result[-1][2].append(imsi)
     return result
 
 
@@ -179,6 +180,25 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
             if network_name not in desired_networks:
                 network.remove()
                 actions.append(f"removed {network_name}")
+        link_ips = {}
+        for cran_id, ids in cran_gnbs.items():
+            name = f"anl4-fh-{cran_id}"
+            subnet = document.address_plan[f"fh-{cran_id}"]
+            for gnb_id in ids:
+                container = containers.get(gnb_id)
+                if container:
+                    endpoint_info = container.attrs["NetworkSettings"]["Networks"].get(name, {})
+                    ip = endpoint_info.get("IPAddress") or (endpoint_info.get("IPAMConfig") or {}).get("IPv4Address")
+                    if ip:
+                        link_ips[gnb_id] = ip
+            used = set(link_ips[gnb_id] for gnb_id in ids if gnb_id in link_ips)
+            index = 0
+            for gnb_id in ids:
+                if gnb_id not in link_ips:
+                    while fronthaul_ip(subnet, index) in used:
+                        index += 1
+                    link_ips[gnb_id] = fronthaul_ip(subnet, index)
+                    index += 1
         for wave_start in range(0, len(gnbs), batch_size):
             for gnb in gnbs[wave_start:wave_start + batch_size]:
                 try:
@@ -186,7 +206,7 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
                     cran_id = site.cran_site_id
                     subnet = document.address_plan[f"fh-{cran_id}"]
                     network = driver.ensure_fronthaul(cran_id, subnet)
-                    link_ip = driver.fronthaul_ip(subnet, cran_gnbs[cran_id].index(gnb.id))
+                    link_ip = link_ips[gnb.id]
                     existing = containers.get(gnb.id)
                     if existing:
                         existing.reload()
@@ -223,7 +243,9 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
                         driver.mongo_eval(provision_js(imsis))
                         config_path, config_hash = ue_config(block_id, subscribers[chunk[0].subscriber_id], link_ip)
                         block = containers.get(block_id)
-                        if block and (block.labels.get("anl4.config_hash") != config_hash or _state(block) != "running"):
+                        if block and (block.labels.get("anl4.config_hash") != config_hash
+                                      or block.labels.get("anl4.imsis") != ",".join(imsis)
+                                      or _state(block) != "running"):
                             child = containers.pop(f"probe-{block_id}", None)
                             if child:
                                 driver.remove_container(child)

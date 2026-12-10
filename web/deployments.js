@@ -16,8 +16,12 @@
     </div>
     <div id="managed-controls" class="managed-controls" ${operator ? "" : "hidden"}>
       <form id="managed-add"><label>gNodeB ID <input name="gnb" pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*" maxlength="60" placeholder="gnb-demo-1" required></label>
-        <label>UEs <input name="ues" type="number" min="1" max="100" value="3" required></label>
-        <button type="submit">Add live cell</button></form>
+        <label>gNodeBs <input name="gnbs" type="number" min="1" max="60" value="1" required></label>
+        <label>UEs per gNodeB <input name="ues" type="number" min="1" max="100" value="3" required></label>
+        <button type="submit" disabled>Add gNodeBs</button></form>
+      <form id="managed-append"><label>Managed gNodeB <select name="gnb" required></select></label>
+        <label>Additional UEs <input name="ues" type="number" min="1" max="100" value="1" required></label>
+        <button type="submit" disabled>Add UEs</button></form>
     </div>
     <p id="managed-notice" class="managed-notice" role="status"></p>
     <div id="managed-incidents" class="managed-incidents" aria-live="polite"></div>
@@ -28,6 +32,8 @@
   const incidentList = root.querySelector("#managed-incidents");
   let revision = 0;
   let busy = false;
+  let connected = false;
+  let fleet;
 
   async function api(path, method = "GET", body, rev) {
     const headers = method === "GET" ? {} : {"Content-Type": "application/json", "X-ANL4-Console": "1"};
@@ -45,23 +51,32 @@
     return item;
   }
 
-  async function refresh() {
-    try {
-      const [deployment, incidents, fleet] = await Promise.all([
-        api("/api/deployments"), api("/api/incidents/managed"),
-        api("/api/ues?limit=1&include_gnbs=true"),
-      ]);
+  function refresh() {
+    if (!fleet) return;
+    const {job} = fleet;
+    const gnbs = Object.values(fleet.gnbs).sort((a, b) => a.id.localeCompare(b.id));
+    const incidents = Object.values(fleet.incidents).sort((a, b) => b.opened_at.localeCompare(a.opened_at));
+    const waiting = !connected || busy || ["queued", "running"].includes(job.status);
+    if (operator) {
+      const target = root.querySelector("#managed-append select");
+      const oldValue = target.value;
+      const options = gnbs.filter(gnb => gnb.managed).map(({id}) => new Option(id, id));
+      target.replaceChildren(...options);
+      if (options.some(option => option.value === oldValue)) target.value = oldValue;
+      root.querySelector("#managed-add button").disabled = waiting;
+      root.querySelector("#managed-append button").disabled = waiting || !options.length;
+    }
       revision = fleet.revision;
-      const incidentByGnb = new Map(incidents.incidents.map(item => [item.gnb_id, item]));
-      const waiting = ["queued", "running"].includes(deployment.job.status);
-      const cards = fleet.gnbs.map(state => {
+      const incidentByGnb = new Map(incidents.map(item => [item.gnb_id, item]));
+      const cards = gnbs.map(state => {
         const {id} = state;
         const card = node("article", "managed-cell", "");
         const incident = incidentByGnb.get(id);
         const failed = incident?.status === "detected" || state.fault > 0 || state.status === "failed";
         card.dataset.state = failed ? "fault" : state.healthy < state.expected ? "pending" : "healthy";
         card.append(node("strong", "managed-cell-name", id));
-        card.append(node("small", "managed-cell-count", `${state.healthy}/${state.expected} UE probes · ${state.status}`));
+        const label = state.status === "planned" ? "pending" : state.status;
+        card.append(node("small", "managed-cell-count", `${state.healthy}/${state.expected} UE probes · ${label}`));
         const dots = node("div", "managed-ue-dots", "");
         for (let i = 0; i < Math.min(state.expected, 20); i++) {
           dots.append(node("span", i < state.healthy ? "ue-ok" : i < state.healthy + state.fault ? "ue-fault" : "ue-pending", ""));
@@ -94,25 +109,27 @@
       if (!cards.length) cells.append(node("p", "managed-empty", "No managed cells yet"));
       const healthy = fleet.summary.probes_ok;
       const total = fleet.summary.ues;
-      summary.textContent = `${healthy}/${total} UE probes · ${fleet.gnbs.length} gNodeBs · ${deployment.job.status}`;
+      root.querySelector(".managed-flow").dataset.flow = connected && healthy > 0 ? "healthy" : "idle";
+      summary.textContent = connected ? `${healthy}/${total} UE probes · ${gnbs.length} gNodeBs · ${job.status}`
+        : "Live connection interrupted";
       summary.dataset.state = healthy < total ? "fault" : "healthy";
-      incidentList.replaceChildren(...incidents.incidents.slice(0, 3).map(incident =>
+      incidentList.replaceChildren(...incidents.slice(0, 3).map(incident =>
         node("p", incident.status === "recovered" ? "incident-recovered" : "incident-active",
           incident.status === "recovered"
             ? `${incident.gnb_id}: recovered · all ${incident.impact.total} UE probes healthy`
             : `${incident.gnb_id}: detected · ${incident.impact.affected}/${incident.impact.total} affected · ${incident.finding}`)));
-    } catch (error) {
-      summary.textContent = "Deployment status unavailable";
-      notice.textContent = error.message;
-    }
   }
 
   async function change(path, method, payload, rev) {
-    if (busy) return;
+    if (busy || !connected) return;
     busy = true;
+    refresh();
     notice.textContent = "Applying network change…";
     try {
-      await api(path, method, payload, rev);
+      const result = await api(path, method, payload, rev);
+      if (result.job && result.revision > fleet.revision) {
+        fleet = {...fleet, revision: result.revision, job: result.job};
+      }
       notice.textContent = "Change submitted. Watching live probes…";
     } catch (error) {
       notice.textContent = error.message;
@@ -122,12 +139,26 @@
     }
   }
 
-  if (operator) root.querySelector("#managed-add").addEventListener("submit", event => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    change("/api/deployments/expansions", "POST",
-      {gnb_id: String(data.get("gnb")).trim(), ue_count: Number(data.get("ues"))}, revision);
+  if (operator) {
+    root.querySelector("#managed-add").addEventListener("submit", event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      change("/api/deployments/expansions/bulk", "POST", {
+        gnb_id: String(data.get("gnb")).trim(), gnb_count: Number(data.get("gnbs")),
+        ue_count: Number(data.get("ues")),
+      }, revision);
+    });
+    root.querySelector("#managed-append").addEventListener("submit", event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      change(`/api/deployments/expansions/${encodeURIComponent(data.get("gnb"))}/ues`, "POST",
+        {ue_count: Number(data.get("ues"))}, revision);
+    });
+  }
+  arenaLive.subscribe((state, online, changed) => {
+    const connectionChanged = connected !== online;
+    connected = online;
+    fleet = state;
+    if (connectionChanged || ["gnbs", "job", "incidents", "summary", "revision"].some(key => changed.has(key))) refresh();
   });
-  refresh();
-  setInterval(refresh, 5000);
 })();

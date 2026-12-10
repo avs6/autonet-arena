@@ -10,3 +10,4 @@ PyYAML==6.0.4
 pyarrow==26.0.1
 sqlmodel==0.0.50
 uvicorn==0.56.0
+websockets==17.4

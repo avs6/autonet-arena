@@ -207,13 +207,6 @@ function render() {
   incidentExtras.render(live);
 }
 
-async function poll() {
-  try { live = await request("/api/status"); }
-  catch { live = { ...live, error: "Console connection unavailable. Reconnecting…" }; }
-  render();
-  setTimeout(poll, 850);
-}
-
 async function labAction(path, payload) {
   actionPending = true;
   actionError = "";
@@ -254,4 +247,8 @@ loadFaults(element("fault")).then(describeScenario).catch((error) => {
   actionError = "Could not load scenarios: " + error.message;
   render();
 });
-poll();
+arenaLive.subscribe((state, connected, changed) => {
+  if (connected && !changed.has("status")) return;
+  live = connected ? state.status : {...live, error: "Console connection unavailable. Reconnecting…"};
+  render();
+});

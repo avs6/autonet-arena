@@ -11,7 +11,7 @@
 .ue-tile:nth-child(even){background:var(--bg-2)}.ue-tile:hover,.ue-tile:focus-visible{outline:2px solid var(--arena-green-bright);outline-offset:-2px}
 .ue-tile[data-state=healthy]{border-left-color:var(--arena-green)}.ue-tile[data-state=fault]{border-left-color:var(--fault)}.ue-tile[data-state=pending]{border-left-color:var(--agent)}
 .ue-tile strong{font-size:.78rem}.ue-tile span,.ue-tile small{font-size:.72rem;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ue-tile[data-state=healthy] small{color:var(--arena-green-bright)}.ue-tile[data-state=fault] small{color:var(--fault)}
+.ue-tile[data-state=healthy] small{color:var(--arena-green-bright)}.ue-tile[data-state=fault] small{color:var(--fault-text)}
 .ue-list-status{font-size:.72rem;color:var(--text-2);margin:.45rem 0 0}
 .ue-detail{max-width:min(95vw,32rem);border:1px solid var(--line);border-radius:.75rem;background:var(--bg-1);color:var(--text-1);padding:1.2rem}.ue-detail::backdrop{background:var(--scrim)}
 .ue-detail h2{display:inline-block;margin:0 1rem 1rem 0}.ue-detail button{float:right;background:var(--arena-green);color:var(--button-ink);border:0;border-radius:.4rem;padding:.4rem .7rem;cursor:pointer}

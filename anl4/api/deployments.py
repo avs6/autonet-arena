@@ -10,9 +10,9 @@ from pydantic import BaseModel, Field
 from anl4.api.inventory import etag, revision_header, translate
 from anl4.api.security import local_write
 from anl4.domain.store import InventoryConflict
-from anl4.orchestrator.expansion import expand, remove_expansion
+from anl4.orchestrator.expansion import append_ues, expand, remove_expansion
 from anl4.orchestrator.reconcile import collect, managed, reconcile
-from anl4.domain.models import GNodeB
+from anl4.domain.models import GNodeB, UE
 from anl4.orchestrator.docker_driver import DockerDriver
 
 
@@ -22,6 +22,14 @@ router = APIRouter()
 
 class ExpansionRequest(BaseModel):
     gnb_id: str = Field(pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$", max_length=60)
+    ue_count: int = Field(ge=1, le=100)
+
+
+class BulkExpansionRequest(ExpansionRequest):
+    gnb_count: int = Field(ge=1, le=60)
+
+
+class AppendUERequest(BaseModel):
     ue_count: int = Field(ge=1, le=100)
 
 
@@ -151,33 +159,66 @@ async def start_reconcile(request: Request):
 @router.post("/api/deployments/expansions", status_code=202, dependencies=[Depends(local_write)])
 async def add_expansion(payload: ExpansionRequest, request: Request, response: Response,
                         expected: int = Depends(revision_header)):
+    result = await _edit_expansions(request, response, expected, "add gNodeB",
+                                    lambda document: expand(document, payload.gnb_id, payload.ue_count))
+    return {**result, "gnb_id": payload.gnb_id, "ue_count": payload.ue_count}
+
+
+async def _edit_expansions(request, response, expected, reason, edit):
     runtime = request.app.state
     if _active(runtime):
         raise HTTPException(409, "A deployment job is already running.")
-    try:
-        document = await asyncio.to_thread(runtime.inventory.document)
-        desired = expand(document, payload.gnb_id, payload.ue_count)
-        revision = await asyncio.to_thread(runtime.inventory.replace, desired, expected)
-    except (InventoryConflict, ValueError) as error:
-        translate(error)
+    async with runtime.deployment_lock:
+        if _active(runtime):
+            raise HTTPException(409, "A deployment job is already running.")
+        try:
+            document = await asyncio.to_thread(runtime.inventory.document)
+            if document.scenario not in (None, "us-dev-small"):
+                raise ValueError("Live edits require the dev-small inventory")
+            desired = await asyncio.to_thread(edit, document)
+            gnbs = sum(isinstance(entity, GNodeB) and managed(entity) for entity in desired.entities)
+            ues = sum(isinstance(entity, UE) and managed(entity) for entity in desired.entities)
+            if gnbs > 60 or ues > 2000:
+                raise ValueError("The driver supports up to 60 managed gNodeBs and 2,000 managed UEs")
+            revision = await asyncio.to_thread(runtime.inventory.replace, desired, expected)
+        except (InventoryConflict, ValueError) as error:
+            translate(error)
+        job = _schedule(runtime, reason)
     etag(response, revision)
-    return {"revision": revision, "gnb_id": payload.gnb_id, "ue_count": payload.ue_count,
-            "job": _schedule(runtime, f"add {payload.gnb_id}")}
+    return {"revision": revision, "job": job}
+
+
+@router.post("/api/deployments/expansions/bulk", status_code=202, dependencies=[Depends(local_write)])
+async def add_bulk(payload: BulkExpansionRequest, request: Request, response: Response,
+                   expected: int = Depends(revision_header)):
+    if payload.gnb_count * payload.ue_count > 2000:
+        raise HTTPException(422, "A batch cannot exceed 2,000 UEs")
+    ids = ([payload.gnb_id] if payload.gnb_count == 1 else
+           [f"{payload.gnb_id}-{index}" for index in range(1, payload.gnb_count + 1)])
+    if any(len(gnb_id) > 60 for gnb_id in ids):
+        raise HTTPException(422, "Shorten the gNodeB prefix so generated IDs fit in 60 characters")
+
+    def edit(document):
+        for gnb_id in ids:
+            document = expand(document, gnb_id, payload.ue_count)
+        return document
+
+    result = await _edit_expansions(request, response, expected, "add gNodeB batch", edit)
+    return {**result, "gnb_ids": ids, "ue_count": len(ids) * payload.ue_count}
+
+
+@router.post("/api/deployments/expansions/{gnb_id}/ues", status_code=202, dependencies=[Depends(local_write)])
+async def add_ues(gnb_id: str, payload: AppendUERequest, request: Request, response: Response,
+                  expected: int = Depends(revision_header)):
+    result = await _edit_expansions(request, response, expected, f"add UEs to {gnb_id}",
+                                    lambda document: append_ues(document, gnb_id, payload.ue_count))
+    return {**result, "gnb_id": gnb_id, "ue_count": payload.ue_count}
 
 
 @router.delete("/api/deployments/expansions/{gnb_id}", status_code=202,
                dependencies=[Depends(local_write)])
 async def delete_expansion(gnb_id: str, request: Request, response: Response,
                            expected: int = Depends(revision_header)):
-    runtime = request.app.state
-    if _active(runtime):
-        raise HTTPException(409, "A deployment job is already running.")
-    try:
-        document = await asyncio.to_thread(runtime.inventory.document)
-        desired = remove_expansion(document, gnb_id)
-        revision = await asyncio.to_thread(runtime.inventory.replace, desired, expected)
-    except (InventoryConflict, ValueError) as error:
-        translate(error)
-    etag(response, revision)
-    return {"revision": revision, "removed": gnb_id,
-            "job": _schedule(runtime, f"remove {gnb_id}")}
+    result = await _edit_expansions(request, response, expected, f"remove {gnb_id}",
+                                    lambda document: remove_expansion(document, gnb_id))
+    return {**result, "removed": gnb_id}

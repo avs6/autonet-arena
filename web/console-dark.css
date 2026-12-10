@@ -1,4 +1,4 @@
-:root{color-scheme:dark;color:var(--text-1);background:var(--bg-0);--muted:var(--text-2);--line:var(--bg-2);--accent:var(--arena-green-bright);--accent-light:var(--bg-2);--control:var(--plane-control);--green:var(--arena-green-bright);--green-light:var(--bg-2);--red:var(--fault);--red-light:var(--bg-2)}
+:root{color-scheme:dark;color:var(--text-1);background:var(--bg-0);--muted:var(--text-2);--line:var(--bg-2);--accent:var(--arena-green-bright);--accent-light:var(--bg-2);--control:var(--plane-control);--green:var(--arena-green-bright);--green-light:var(--bg-2);--red:var(--fault-text);--red-light:var(--bg-2)}
 body{background:var(--bg-0);color:var(--text-1)}
 .toolbar,.panel,.secondary,.view-switch [aria-pressed=true],#flow-events li>div,dialog{background:var(--bg-1);color:var(--text-1)}
 .view-switch,.autonomy-stages li,.incident-flow,details,.node,.core-services{background:var(--bg-2);color:var(--text-1)}
@@ -20,6 +20,6 @@ body{background:var(--bg-0);color:var(--text-1)}
 select,input{background:var(--bg-2);border-color:var(--line);color:var(--text-1)}
 .secondary{border-color:var(--line)}.secondary:hover:not(:disabled){background:var(--bg-2)}
 .primary{color:var(--button-ink)}
-.notice,.node[data-health=failed],.core-node[data-health=failed]{background:var(--bg-2);color:var(--fault);border-color:var(--fault)}
+.notice,.node[data-health=failed],.core-node[data-health=failed]{background:var(--bg-2);color:var(--fault-text);border-color:var(--fault)}
 dialog::backdrop{background:var(--scrim)}
 input[readonly]{background:var(--bg-2)}

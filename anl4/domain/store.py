@@ -149,10 +149,15 @@ class InventoryStore:
                     {**json.loads(row.payload), "deployment": self._observed(session, row.id).model_dump(mode="json")}}
 
     def document(self) -> InventoryDocument:
+        return self.versioned_document()[1]
+
+    def versioned_document(self) -> tuple[int, InventoryDocument]:
         with Session(self.engine) as session:
+            session.exec(text("BEGIN"))
             meta = self._meta(session)
-            return InventoryDocument(scenario=meta.scenario, entities=self._entities(session),
-                                     address_plan=json.loads(meta.address_plan))
+            document = InventoryDocument(scenario=meta.scenario, entities=self._entities(session),
+                                         address_plan=json.loads(meta.address_plan))
+            return meta.revision, document
 
     def addresses(self) -> dict:
         with Session(self.engine) as session:

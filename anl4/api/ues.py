@@ -70,8 +70,21 @@ def build_rows(document, sample: dict, observation: dict | None) -> list[dict]:
 def list_ues(request: Request, gnb: str | None = None, state: str | None = None,
              q: str | None = None, offset: int = Query(default=0, ge=0),
              limit: int = Query(default=100, ge=1, le=500), include_gnbs: bool = False):
-    runtime = request.app.state
-    document = runtime.inventory.document()
+    fleet = fleet_snapshot(request.app.state, include_gnbs)
+    rows = fleet.pop("ues")
+    if gnb:
+        rows = [row for row in rows if row["gnb"] == gnb]
+    if state:
+        rows = [row for row in rows if row["state"] == state]
+    if q:
+        needle = q.casefold()
+        rows = [row for row in rows if any(needle in str(row.get(key) or "").casefold()
+                                           for key in ("id", "name", "imsi", "gnb", "cran", "upf"))]
+    return {**fleet, "total": len(rows), "offset": offset, "limit": limit, "ues": rows[offset:offset + limit]}
+
+
+def fleet_snapshot(runtime, include_gnbs=True):
+    revision, document = runtime.inventory.versioned_document()
     sample = runtime.deployment_telemetry[-1] if runtime.deployment_telemetry else {}
     rows = build_rows(document, sample, runtime.live.get("observation"))
     counts = Counter(row["state"] for row in rows)
@@ -84,7 +97,8 @@ def list_ues(request: Request, gnb: str | None = None, state: str | None = None,
                 managed = entity.labels.get("anl4.managed") == "true"
                 observed = live_gnbs.get(entity.id, {}).get("status")
                 groups[entity.id] = {"id": entity.id, "managed": managed, "observed": observed,
-                                     "status": observed or entity.deployment.status,
+                                     "status": (entity.deployment.status if entity.deployment.status != "ready"
+                                                else observed or "ready"),
                                      "expected": 0, "healthy": 0, "fault": 0}
                 if entity.labels.get("anl4.external") == "compose":
                     running = (runtime.live.get("observation") or {}).get("ran", {}).get("gnb_running")
@@ -96,16 +110,7 @@ def list_ues(request: Request, gnb: str | None = None, state: str | None = None,
             group["fault"] += row["state"] == "fault"
         gnbs = sorted(groups.values(), key=lambda group: group["id"])
     registered = sum(row["registered"] is True for row in rows)
-    if gnb:
-        rows = [row for row in rows if row["gnb"] == gnb]
-    if state:
-        rows = [row for row in rows if row["state"] == state]
-    if q:
-        needle = q.casefold()
-        rows = [row for row in rows if any(needle in str(row.get(key) or "").casefold()
-                                           for key in ("id", "name", "imsi", "gnb", "cran", "upf"))]
-    return {"revision": runtime.inventory.revision(), "sampled_at": sample.get("at"),
-            "total": len(rows), "offset": offset, "limit": limit,
+    return {"revision": revision, "sampled_at": sample.get("at"),
             "summary": {"ues": sum(counts.values()), "registered": registered,
                         "probes_ok": counts["healthy"], "fault": counts["fault"], "pending": counts["pending"]},
-            "ues": rows[offset:offset + limit], "gnbs": gnbs}
+            "ues": rows, "gnbs": gnbs}

@@ -34,6 +34,7 @@ from anl4.collectors.live import sample as sample_deployment
 from anl4.telemetry.bus import TelemetryBus
 from anl4.assurance.managed import ManagedIncidentTracker
 from anl4.api.ues import router as ues_router
+from anl4.api.live import router as live_router
 
 logger = logging.getLogger(__name__)
 SETTINGS_FILE = ROOT / ".console-settings.json"
@@ -517,4 +518,5 @@ async def test_settings(payload: SettingsUpdate):
 app.include_router(inventory_router)
 app.include_router(deployments_router)
 app.include_router(ues_router)
+app.include_router(live_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")
