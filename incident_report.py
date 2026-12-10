@@ -48,7 +48,7 @@ def brief(state):
         if repair.get("decided_at"):
             action += f" · operator decision at {repair['decided_at']}"
     return "\n".join([
-        "# 5G service assurance · incident brief",
+        "# AutoNet Arena · incident brief",
         "",
         f"- Scenario: {incident['scenario']}",
         f"- Opened: {incident['opened_at']}",

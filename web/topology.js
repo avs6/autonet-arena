@@ -75,7 +75,7 @@ const topologyView = (() => {
 
   const mappings = {
     anl3: {
-      title: "TM Forum ANL3 · Conditional autonomy",
+      title: "TM Forum AN Level 3 · Conditional autonomy",
       scope: "Operator in the loop",
       description: "Automation handles defined conditions. Operators retain oversight of decisions and changes.",
       tags: ["Probe detects", "Agent diagnoses", "Operator approves", "Probes verify"],
@@ -87,7 +87,7 @@ const topologyView = (() => {
       ],
     },
     anl4: {
-      title: "TM Forum ANL4 · High autonomy",
+      title: "TM Forum AN Level 4 · High autonomy",
       scope: "Target design",
       description: "A service intent guides decisions and closed-loop action across domains within defined policy.",
       tags: ["Service intent", "Cross-domain decision", "Policy-gated repair", "Verify and roll back"],
@@ -138,7 +138,7 @@ const topologyView = (() => {
     panel.hidden = overlay.hidden = context.hidden = !mapping;
     if (!mapping) return;
     panel.dataset.level = overlay.dataset.level = name;
-    context.textContent = name === "anl4" ? "ANL4 target design" : "ANL3 scenario mapping";
+    context.textContent = name === "anl4" ? "AN Level 4 target design" : "AN Level 3 scenario mapping";
     element("autonomy-title").textContent = mapping.title;
     element("autonomy-scope").textContent = mapping.scope;
     element("autonomy-description").textContent = mapping.description;
