@@ -8,6 +8,9 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from anl4.domain.lab_profiles import LabProfile, load_profile
+from anl4.domain.profile import load_profile as load_deployment_profile
+from anl4.domain.scenario import generate, load_scenario
+from anl4.orchestrator.placement import place
 
 
 def request(base, path, method="GET", body=None, revision=None):
@@ -19,15 +22,44 @@ def request(base, path, method="GET", body=None, revision=None):
         return json.load(response)
 
 
+def plan_command(args):
+    """Generate an inventory, place it on a deployment profile, print the plan."""
+    try:
+        document = generate(load_scenario(args.scenario))
+        placed, report = place(document, load_deployment_profile(args.profile))
+    except (ValueError, FileNotFoundError) as error:
+        print(f"Plan failed: {error}")
+        return 1
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    print(f"Scenario {args.scenario} on profile {report['profile']}: "
+          f"{len(placed.entities)} entities, {len(report['placements'])} placed")
+    print("Pods:")
+    for pod, host in report["pods"].items():
+        print(f"  {pod:24} -> {host}")
+    print("Hosts:")
+    for host, use in report["hosts"].items():
+        print(f"  {host:12} {use['cpu']:6.1f}/{use['cpu_budget']} CPU   "
+              f"{use['memory_mb']:6}/{use['memory_budget_mb']} MB")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(prog="anl4")
     commands = parser.add_subparsers(dest="command", required=True)
+    plan = commands.add_parser("plan", help="Generate, place and print a deployment plan")
+    plan.add_argument("--scenario", default="dev-small")
+    plan.add_argument("--profile", default="laptop")
+    plan.add_argument("--json", action="store_true", help="Print the placement report as JSON")
     up = commands.add_parser("up", help="Preview and apply a lab profile through a running console")
     up.add_argument("--lab-profile", required=True, type=Path)
     up.add_argument("--url", default="http://127.0.0.1:8184")
     up.add_argument("--yes", action="store_true", help="Apply after printing the preview")
     up.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
+    if args.command == "plan":
+        return plan_command(args)
     base = args.url.rstrip("/")
     try:
         profile = load_profile(args.lab_profile.read_bytes())

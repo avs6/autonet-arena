@@ -14,10 +14,10 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 
 **Where we are, verified:**
 
-- Milestones **0 and 1 are complete**. Milestone **2 is roughly half built and single-host**: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist, but placement, `Host` entities, multi-host network drivers and the unified profile-driven orchestrator do not.
+- Milestones **0 and 1 are complete**. Milestone **2 is roughly half built and single-host**: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. The profile/placement/driver foundation (1A/1B) is now implemented and unit-tested; the orchestrator refactor, change service, node agent, CLI up/down and acceptance remain.
 - Milestone **4 is partially built**: a managed fault-scenario runner, answer keys and **35 scenarios over 22 mechanisms** exist. The chaos scheduler, symptom correlator, multi-incident store, executor policy and L4 guardrails do not.
 - Milestone **3 (TM Forum) has not started**; neither have 5–13.
-- **Unit tests: 18 pass, 1 Docker integration test skipped.** The scenarios run against a live managed lab.
+- **Unit tests: 48 pass, 1 Docker integration test skipped.** The scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -201,7 +201,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | --- | --- |
 | 0 Reorder/contract | ✅ done |
 | 1 Inventory/data model | ✅ done (performance items open) |
-| 2 Multi-host orchestrator + managed core | 🚧 partial, single-host |
+| 2 Multi-host orchestrator + managed core | 🚧 partial, single-host. **1A/1B done** (profiles, `Host`, placement, drivers); 1C–1I remain. |
 | 3 TM Forum tier 1 | not started |
 | 4 Faults/chaos/assurance/L3-L4 | 🚧 partial (injectors + scenario runner; no scheduler/correlator/executor/guardrails) |
 | 5 Harness + partner portal | not started |
@@ -333,6 +333,9 @@ AutoNet Arena naming and API titles; image names `autonet-arena/platform` and `a
 ### 5.2 Phase 1 — Finish Milestone 2 (target: 2–3 weeks)
 
 The gate is one orchestrator path: `dev-small` on `laptop`, `laptop-overlay` and `laptop-2vm`. Work items are ordered so each is independently testable.
+
+**Status 2026-12-11 — 1A and 1B are implemented and unit-tested:**
+`anl4/domain/profile.py` (validation), `profiles/{laptop,laptop-overlay,laptop-2vm,onprem.yaml.example}`, `Host`/`Placement`/`UeBlock`/SMF `controls_upf_ids`/C-RAN TAC in the model, `anl4/orchestrator/placement.py` (pack, spread-cran-pods, pinned, budget rejection), `anl4/orchestrator/drivers/` (`BridgeNetwork`, `MultiHostNetwork`, `DockerHostDriver`, `FakeHostDriver`), and `anl4 plan --scenario --profile`. 48 unit tests pass. **1C–1I remain**, and step 2 (`laptop-2vm`) is blocked: there are no Hyper-V VMs on this host. Per the exit rule, **M2 is not marked done**.
 
 **1A. Profiles and domain model (3–4 days)**
 
@@ -556,3 +559,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | --- | --- |
 | 2026-12-11 | Consolidated `plan-v2.md` and `review.md` into this document; corrected milestone status; added the detailed Phase 0–6 execution plan, cut lines, risks and decision register. |
 | 2026-12-11 | Verification update: fresh 8/8 redeploy; `n3-packet-reordering` and `subscriber-key-mismatch` passed, so all 15 advanced faults now have recorded passing runs. |
+| 2026-12-11 | Phase A closed (LiveHub producer, tunnel-owner probe join, edit gate removed, grouped UE grid). M2 1A/1B landed: deployment profiles, `Host`/placement, host and network drivers, `anl4 plan`; 48 unit tests pass. M2 remains open (1C–1I; step 2 blocked by no VMs). |

@@ -27,6 +27,15 @@ class Deployment(BaseModel):
     reason: str | None = None
 
 
+class Placement(BaseModel):
+    """Where a deployable entity runs. Set by the placement policy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: str | None = None
+    pod: str | None = None
+
+
 class EntityBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -37,6 +46,7 @@ class EntityBase(BaseModel):
     admin_state: Literal["unlocked", "locked"] = "unlocked"
     created_at: datetime = Field(default_factory=utc_now)
     deployment: Deployment = Field(default_factory=Deployment)
+    placement: Placement = Field(default_factory=Placement)
     location: Location | None = None
     address: str | None = None
 
@@ -53,6 +63,17 @@ class Region(EntityBase):
     bbox: tuple[float, float, float, float] | None = None
 
 
+class Host(EntityBase):
+    """A deployment host from the profile. Created at plan time, not by a scenario."""
+
+    kind: Literal["host"] = "host"
+    docker_endpoint: str = "default"
+    lab_nic: str | None = None
+    cpu: int = Field(ge=1)
+    memory_gb: int = Field(ge=1)
+    roles: list[Literal["control", "core", "ran"]] = Field(min_length=1)
+
+
 class CoreSite(EntityBase):
     kind: Literal["core_site"] = "core_site"
     region_id: Slug
@@ -65,6 +86,7 @@ class CranSite(EntityBase):
     region_id: Slug
     core_site_id: Slug
     upf_mode: Literal["distributed-per-cran", "shared-regional", "multi-upf-weighted", "by-dnn"] = "distributed-per-cran"
+    tac: int | None = Field(default=None, ge=1, le=16777215)
     location: Location
 
 
@@ -103,6 +125,8 @@ class NetworkFunction(EntityBase):
     site_id: Slug
     serves_cran_ids: list[Slug] = Field(default_factory=list)
     dnn_ids: list[Slug] = Field(default_factory=list)
+    # An SMF lists the UPFs it controls; each UPF belongs to exactly one SMF.
+    controls_upf_ids: list[Slug] = Field(default_factory=list)
 
 
 class UpfSelectionPolicy(EntityBase):
@@ -156,6 +180,16 @@ class UE(EntityBase):
     gnb_id: Slug
     traffic_profile: str = "edge-http"
     location: Location
+
+
+class UeBlock(EntityBase):
+    """One UERANSIM process holding 1-100 consecutive UEs on a gNodeB."""
+
+    kind: Literal["ue_block"] = "ue_block"
+    gnb_id: Slug
+    first_imsi: str = Field(pattern=r"^[0-9]{15}$")
+    count: int = Field(ge=1, le=100)
+    probe_sample: float = Field(default=1.0, gt=0, le=1)
 
 
 class Intent(EntityBase):
@@ -220,8 +254,8 @@ class Role(EntityBase):
 
 
 Entity = Annotated[Union[
-    Region, CoreSite, CranSite, CellSite, GNodeB, Cell, NetworkFunction,
-    UpfSelectionPolicy, DataNetwork, EdgeApp, Link, Subscriber, UE,
+    Region, Host, CoreSite, CranSite, CellSite, GNodeB, Cell, NetworkFunction,
+    UpfSelectionPolicy, DataNetwork, EdgeApp, Link, Subscriber, UE, UeBlock,
     Intent, Slice, MaintenanceWindow, CustomerTicket, Runbook, User, Role,
 ], Field(discriminator="kind")]
 entity_adapter = TypeAdapter(Entity)
@@ -238,7 +272,8 @@ class InventoryDocument(BaseModel):
         by_id = {entity.id: entity for entity in self.entities}
         if len(by_id) != len(self.entities):
             raise ValueError("Inventory entity ids must be unique")
-        unique_fields = ((GNodeB, "gnb_id"), (Cell, "nci"), (Subscriber, "imsi"))
+        unique_fields = ((GNodeB, "gnb_id"), (Cell, "nci"), (Subscriber, "imsi"),
+                     (UeBlock, "first_imsi"))
         for entity_type, field in unique_fields:
             values = [getattr(entity, field) for entity in self.entities if isinstance(entity, entity_type)]
             if len(values) != len(set(values)):
@@ -253,11 +288,13 @@ class InventoryDocument(BaseModel):
             "edge_app": {"site_id": ("core_site", "cran_site"), "dnn_id": "data_network"},
             "upf_selection_policy": {"smf_id": "network_function"},
             "ue": {"subscriber_id": "subscriber", "gnb_id": "gnb"},
+            "ue_block": {"gnb_id": "gnb"},
             "customer_ticket": {"ue_id": "ue"},
         }
         list_references = {
             "gnb": {"supported_slice_ids": "slice"},
-            "network_function": {"serves_cran_ids": "cran_site", "dnn_ids": "data_network"},
+            "network_function": {"serves_cran_ids": "cran_site", "dnn_ids": "data_network",
+                                 "controls_upf_ids": "network_function"},
             "upf_selection_policy": {"upf_ids": "network_function", "dnn_ids": "data_network"},
             "data_network": {"upf_ids": "network_function"},
             "subscriber": {"dnn_ids": "data_network", "slice_ids": "slice"},
@@ -285,8 +322,12 @@ class InventoryDocument(BaseModel):
                     target = by_id.get(target_id)
                     if target is None or (expected_kind is not None and target.kind != expected_kind):
                         raise ValueError(f"{entity.id}.{field} must reference {expected_kind or 'an entity'}: {target_id}")
-                    if field in {"upf_ids"} and getattr(target, "nf_type", None) != "UPF":
+                    if field in {"upf_ids", "controls_upf_ids"} and getattr(target, "nf_type", None) != "UPF":
                         raise ValueError(f"{entity.id}.{field} must reference an UPF: {target_id}")
+            if entity.placement.host:
+                host = by_id.get(entity.placement.host)
+                if not isinstance(host, Host):
+                    raise ValueError(f"{entity.id}.placement.host must reference a host: {entity.placement.host}")
             if isinstance(entity, Link):
                 if entity.a == entity.b or entity.a not in by_id or entity.b not in by_id:
                     raise ValueError(f"{entity.id} must link two existing, distinct entities")

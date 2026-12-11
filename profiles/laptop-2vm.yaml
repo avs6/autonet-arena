@@ -1,0 +1,32 @@
+# Two Hyper-V Linux VMs on the laptop. The control/core host and the RAN host
+# both need a second NIC trunked to the lab VLANs (see deploy/hyperv/).
+name: laptop-2vm
+format_version: "1"
+hosts:
+  - name: hv1
+    docker: ssh://lab@hv1
+    lab_nic: eth1
+    cpu: 6
+    memory_gb: 12
+    roles: [control, core]
+  - name: hv2
+    docker: ssh://lab@hv2
+    lab_nic: eth1
+    cpu: 6
+    memory_gb: 12
+    roles: [ran]
+network:
+  multi_host_driver: ipvlan-l2
+  force_multi_host_networks: true
+  mtu: 1500
+  lab_nic: eth1
+pools:
+  core: 10.64.0.0/16
+  n3: 10.65.0.0/16
+  n6: 10.66.0.0/16
+  fronthaul: 10.96.0.0/11
+  ue: 10.80.0.0/12
+placement: spread-cran-pods
+rollout:
+  batch_size: 10
+  ue_attach_per_second: 5
