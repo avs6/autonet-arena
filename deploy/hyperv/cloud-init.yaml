@@ -1,0 +1,31 @@
+#cloud-config
+# Optional NoCloud seed for the two lab VMs. Replace the SSH key placeholder.
+# Build a seed ISO with:
+#   cloud-localds seed.iso cloud-init.yaml
+# and attach it as a second DVD before first boot (or use the Ubuntu autoinstall
+# equivalent). If you install Ubuntu manually, run bootstrap.sh instead.
+users:
+  - name: lab
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAA_REPLACE_WITH_YOUR_PUBLIC_KEY lab@workstation
+package_update: true
+packages:
+  - docker.io
+  - chrony
+  - openssh-server
+write_files:
+  - path: /etc/modules-load.d/anl4.conf
+    content: |
+      sctp
+  - path: /etc/sysctl.d/99-anl4.conf
+    content: |
+      net.ipv4.ip_forward=1
+runcmd:
+  - modprobe sctp
+  - mkdir -p /dev/net
+  - chmod 666 /dev/net/tun
+  - sysctl --system
+  - usermod -aG docker lab
+  - systemctl enable --now docker chrony ssh

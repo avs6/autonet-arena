@@ -29,8 +29,10 @@ def _subnet(pool: IPv4Network, prefix: int, index: int) -> str:
     return str(IPv4Network((int(pool.network_address) + index * size, prefix)))
 
 
-def allocate(document: InventoryDocument, existing: dict[str, str] | None = None) -> dict[str, str]:
+def allocate(document: InventoryDocument, existing: dict[str, str] | None = None,
+             pools: dict[str, IPv4Network] | None = None) -> dict[str, str]:
     """Assign subnets in stable order, retaining allocations across local edits."""
+    pools = pools or POOLS
     entities = document.entities
     if document.scenario == "us-dev-small" and any(e.id == "core-live" for e in entities):
         base = {
@@ -42,7 +44,7 @@ def allocate(document: InventoryDocument, existing: dict[str, str] | None = None
         existing = existing or {}
         used = set(base.values())
         def assign_extra(kind: str, keys: list[str]):
-            pool, prefix = POOLS[kind], PREFIX[kind]
+            pool, prefix = pools[kind], PREFIX[kind]
             for key in keys:
                 if key in existing:
                     value = existing[key]
@@ -75,7 +77,7 @@ def allocate(document: InventoryDocument, existing: dict[str, str] | None = None
     existing = existing or {}
 
     def assign(kind: str, keys: list[str]):
-        pool = POOLS[kind]
+        pool = pools[kind]
         prefix = PREFIX[kind]
         used: set[str] = set()
         for key in keys:

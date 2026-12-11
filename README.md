@@ -83,6 +83,21 @@ The delete job removes only labeled resources that are no longer needed and the 
 
 The dedicated Linux VM profile reserves **all of `172.17.0.0/16` for managed fronthaul**, divided into `/24` networks per C-RAN. Move Docker's default bridge and automatic pools outside that range before deploying. Run `uv run python deploy/check_host.py` on the VM. [VM networking and a possible second VM](deploy/NETWORKING.md) describe the Swarm overlay and macvlan acceptance checks. The current orchestrator is single-host; cross-host placement is a planned implementation gate, not an assumed feature.
 
+## Deploy the managed lab from a scenario and profile
+
+`profiles/` describes where the network runs (hosts, network driver, address pools, rollout). `scenarios/dev-managed.yaml` describes a one-region lab with two C-RANs, three gNodeBs and eight UEs. The one-host `laptop` profile runs on the local Docker Engine:
+
+```sh
+python -m anl4 plan --scenario dev-managed --profile laptop
+python -m anl4 up --scenario dev-managed --profile laptop --yes
+python -m anl4 status
+python -m anl4 down
+```
+
+`plan` prints the pods, host budgets and the derived deployer design without touching Docker. `up` deploys the inventory-derived core, UPFs, gNodeBs, UE blocks and probes into the `anl4-inventory` stack and prints the live probe baseline; it leaves the legacy `anl4-managed-core` stack alone. `status` samples the saved design and `down` removes the stack.
+
+The current deployer targets **one Docker Engine**. `laptop-overlay` and `laptop-2vm` plan correctly (placement, drivers and addresses) but `up` refuses them until the driver-based multi-host reconciler lands. The two-VM rehearsal setup is in [`deploy/hyperv/`](deploy/hyperv/).
+
 ## Start the browser console
 
 Ensure Ollama is running and `qwen3.5:9b` is available. To use another model or a different local Ollama address, set `ANL4_MODEL` or `ANL4_OLLAMA_URL` before launching the console.

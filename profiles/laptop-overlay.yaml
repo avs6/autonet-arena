@@ -6,7 +6,7 @@ format_version: "1"
 hosts:
   - name: local
     docker: default
-    cpu: 8
+    cpu: 16
     memory_gb: 16
     roles: [control, core, ran]
 network:
@@ -14,11 +14,11 @@ network:
   force_multi_host_networks: true
   mtu: 1450
 pools:
-  core: 10.64.0.0/16
-  n3: 10.65.0.0/16
-  n6: 10.66.0.0/16
-  fronthaul: 10.96.0.0/11
-  ue: 10.80.0.0/12
+  core: 10.70.0.0/16
+  n3: 10.71.0.0/16
+  n6: 10.72.0.0/16
+  fronthaul: 10.132.0.0/14
+  ue: 10.128.0.0/14
 placement: pack
 rollout:
   batch_size: 10

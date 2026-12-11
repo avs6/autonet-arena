@@ -61,6 +61,11 @@ class PoolSettings(BaseModel):
                     raise ValueError(f"Profile pools overlap: {left_name} and {right_name}")
         return self
 
+    def pool_map(self) -> dict[str, IPv4Network]:
+        """Map profile pools to the address-plan keys used by domain.addressing."""
+        return {"core": self.core, "n3": self.n3, "n6": self.n6,
+                "fh": self.fronthaul, "ue": self.ue}
+
 
 class RolloutSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")

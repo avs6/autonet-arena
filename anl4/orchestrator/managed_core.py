@@ -35,6 +35,16 @@ class ManagedCell(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: Slug
     ues: int = Field(ge=1, le=100)
+    imsis: list[str] = Field(default_factory=list)
+    nci: int | None = Field(default=None, ge=1, lt=1 << 36)
+
+    @model_validator(mode="after")
+    def valid_imsis(self):
+        if self.imsis and len(self.imsis) != self.ues:
+            raise ValueError(f"{self.id} needs exactly {self.ues} IMSIs")
+        if any(len(imsi) != 15 or not imsi.isdigit() for imsi in self.imsis):
+            raise ValueError(f"{self.id} IMSIs must be 15 digits")
+        return self
 
 
 class ManagedSite(BaseModel):
@@ -116,19 +126,21 @@ def ng_setup_ready(container):
 
 
 class ManagedCore:
-    def __init__(self):
+    def __init__(self, design=None, stack: str = STACK):
         self.client = docker.from_env(timeout=15)
-        self.design = load_design()
+        self.stack = stack
+        self.design = (ManagedDesign.model_validate(design).model_dump(mode="json")
+                       if design is not None else load_design())
 
     def close(self):
         self.client.close()
 
     def name(self, key):
-        return f"{STACK}-{key}"
+        return f"{self.stack}-{key}"
 
     def get(self, key):
         container = self.client.containers.get(self.name(key))
-        if container.labels.get(LABEL) != STACK:
+        if container.labels.get(LABEL) != self.stack:
             raise ValueError(f"{container.name} is outside the managed core stack")
         return container
 
@@ -139,8 +151,8 @@ class ManagedCore:
         except NotFound:
             return self.client.networks.create(name, driver="bridge", internal=internal, check_duplicate=True,
                 options={"com.docker.network.bridge.enable_ip_masquerade": "false"},
-                labels={LABEL: STACK}, ipam=IPAMConfig(pool_configs=[IPAMPool(subnet=cidr)]))
-        if (network.attrs.get("Labels", {}).get(LABEL) != STACK
+                labels={LABEL: self.stack}, ipam=IPAMConfig(pool_configs=[IPAMPool(subnet=cidr)]))
+        if (network.attrs.get("Labels", {}).get(LABEL) != self.stack
                 or network.attrs["IPAM"]["Config"][0]["Subnet"] != cidr
                 or network.attrs.get("Internal") != internal):
             raise RuntimeError(f"Network name or subnet conflict for {name}")
@@ -174,7 +186,7 @@ class ManagedCore:
         if attachments:
             create_options["network"] = attachments[0][0].name
         container = self.client.containers.create(image, command, name=self.name(key), detach=True,
-            labels={LABEL: STACK, "anl4.entity": key, "anl4.config_hash": fingerprint},
+            labels={LABEL: self.stack, "anl4.entity": key, "anl4.config_hash": fingerprint},
             restart_policy={"Name": "unless-stopped"}, **create_options)
         try:
             if attachments:
@@ -332,14 +344,17 @@ class ManagedCore:
         core = self.client.networks.get(self.name("core"))
         n2 = address(self.design["core"], 100 + ordinal)
         config = yaml.safe_load((ROOT / "lab/templates/gnb.yaml").read_bytes())
-        config.update(tac=site["tac"], nci=f"0x{ordinal << 4:09x}", linkIp=fh, ngapIp=n2,
+        nci = cell.get("nci") or (ordinal << 4)
+        config.update(tac=site["tac"], nci=f"0x{nci:09x}", linkIp=fh, ngapIp=n2,
                       gtpIp=n3, amfConfigs=[{"address": amf, "port": 38412}])
         gnb = self.start(f"{key}-gnb", RAN_IMAGE, ["/UERANSIM/build/nr-gnb", "-c", "/tmp/ran.yaml"],
             [(core, n2, key), (net["fronthaul"], fh, key), (net["n3"], n3, key)],
             {"/tmp/ran.yaml": yaml.safe_dump(config).encode()}, {"cap_add": ["NET_ADMIN"]})
         wait_until(lambda: ng_setup_ready(gnb), f"NG Setup for {key}")
-        start_imsi = 999700001000000 + ordinal * 100
-        imsis = [str(start_imsi + i) for i in range(cell["ues"])]
+        imsis = list(cell.get("imsis") or
+                     [str(999700001000000 + ordinal * 100 + i) for i in range(cell["ues"])])
+        if len(imsis) != cell["ues"]:
+            raise RuntimeError(f"{key} needs {cell['ues']} IMSIs, got {len(imsis)}")
         self.mongosh(provision_js(imsis))
         config = yaml.safe_load((ROOT / "lab/templates/ue.yaml").read_bytes())
         config.update(supi=f"imsi-{imsis[0]}", gnbSearchList=[fh])

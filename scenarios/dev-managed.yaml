@@ -1,0 +1,22 @@
+# The managed laptop lab: one region, two C-RANs, three gNodeBs, eight UEs.
+name: dev-managed
+seed: 42
+profile: managed
+regions: auto
+core:
+  amf_per_region: 1
+  smf_per_region: 1
+cran:
+  count: 2
+  placement: top-us-metros
+  upf_mode: distributed-per-cran
+  upfs_per_cran: [1, 1]
+cell_sites:
+  per_cran: [1, 2]
+  radius_km: [3, 8]
+ues:
+  count: 8
+  per_ue_process: 100
+  probe_sample: 1.0
+rollout:
+  batch_size: 10
