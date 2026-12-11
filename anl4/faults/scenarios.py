@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from anl4.domain.models import Slug
 from anl4.faults.catalog import MANAGED_CATALOG as OPERATIONS
+from anl4.faults.advanced import ADVANCED, run_advanced
 from anl4.orchestrator.managed_core import LABEL, ROOT, STACK, address, ng_setup_ready, wait_until
 
 
@@ -18,10 +19,16 @@ DIRECTORY = ROOT / "scenarios" / "faults"
 
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    fault: Literal["fiber-cut", "upf-down", "gnb-down", "edge-down", "n3-blackhole",
-                   "n6-route-lost", "return-route-lost"]
+    fault: str
     target: Slug | Literal["random"]
     delay_s: int = Field(default=0, ge=0, le=20)
+
+    @field_validator("fault")
+    @classmethod
+    def known_fault(cls, value):
+        if value not in OPERATIONS:
+            raise ValueError("Unknown managed fault")
+        return value
 
 
 class FaultScenario(BaseModel):
@@ -31,8 +38,8 @@ class FaultScenario(BaseModel):
     group: str = Field(min_length=1, max_length=40)
     faults: list[Step] = Field(min_length=1, max_length=4)
     hold_s: int = Field(default=12, ge=10, le=35)
-    expected: Literal["targeted-ue-probe-loss"] = "targeted-ue-probe-loss"
-    scoring: Literal["impact-and-recovery"] = "impact-and-recovery"
+    expected: Literal["targeted-ue-probe-loss", "protocol-or-resource-signal"] = "targeted-ue-probe-loss"
+    scoring: Literal["impact-and-recovery", "evidence-and-recovery"] = "impact-and-recovery"
 
 
 def read_library():
@@ -53,6 +60,11 @@ def resolve(scenario, design, seed, scope=None):
     result = []
     for step in scenario.faults:
         kind = OPERATIONS[step.fault][1]
+        if kind == "region":
+            if scope or step.target not in {"managed-region", "random"}:
+                raise ValueError("Registration storm targets the managed region")
+            result.append((step, None, "managed-region", list(cells)))
+            continue
         targets = sites if kind == "site" else cells
         if scope:
             if scope not in sites:
@@ -72,6 +84,8 @@ def resolve(scenario, design, seed, scope=None):
         result.append((step, site, target, impacted))
     if len({(step.fault, target) for step, _, target, _ in result}) != len(result):
         raise ValueError("A scenario cannot repeat the same fault on the same target")
+    if any(step.fault in ADVANCED for step, *_ in result) and len(result) != 1:
+        raise ValueError("Protocol and capacity checks run individually to keep their evidence attributable")
     return result
 
 
@@ -131,6 +145,8 @@ def run_scenario(core, scenario, seed, scope, update):
     baseline = core.sample()
     if baseline["healthy"] != baseline["total"]:
         raise RuntimeError("All managed UE probes must be healthy before running a scenario")
+    if resolved[0][0].fault in ADVANCED:
+        return run_advanced(core, scenario, seed, resolved[0], baseline, update)
     expected = {key for _, _, _, targets in resolved for key in targets}
     mitigations = []
     observed = set()

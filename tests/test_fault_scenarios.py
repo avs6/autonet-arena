@@ -2,6 +2,7 @@ import os
 import unittest
 
 from anl4.faults.scenarios import read_library, resolve, run_scenario
+from anl4.faults.advanced import ADVANCED
 from anl4.orchestrator.managed_core import ManagedCore, load_design
 
 
@@ -14,6 +15,7 @@ class FaultLibraryTests(unittest.TestCase):
             with self.subTest(scenario=scenario.id):
                 first = resolve(scenario, design, 42)
                 self.assertEqual(first, resolve(scenario, design, 42))
+        self.assertLessEqual(ADVANCED, {step.fault for scenario in library.values() for step in scenario.faults})
 
     def test_combined_west_faults_share_only_their_own_cells(self):
         scenario = read_library()["west-fibre-upf"]
@@ -33,10 +35,13 @@ class ManagedFaultIntegration(unittest.TestCase):
             baseline = core.deploy()
             self.assertEqual(baseline["total"], baseline["healthy"])
             library = read_library()
-            for key in ("west-fibre", "east-upf", "west-cell", "west-n3", "west-n6", "east-return",
-                        "dual-edge", "west-fibre-upf"):
-                result = run_scenario(core, library[key], 42, None, lambda event: None)
-                self.assertTrue(result["passed"], (key, result))
-                self.assertEqual(result["recovered_ues"], baseline["total"])
+            representative = ("west-fibre", "east-upf", "west-cell", "west-n3", "west-n6",
+                              "east-return", "dual-edge", "west-fibre-upf")
+            advanced = tuple(key for key, scenario in library.items() if scenario.faults[0].fault in ADVANCED)
+            for key in (*representative, *advanced):
+                with self.subTest(scenario=key):
+                    result = run_scenario(core, library[key], 42, None, lambda event: None)
+                    self.assertTrue(result["passed"], (key, result))
+                    self.assertEqual(result["recovered_ues"], baseline["total"])
         finally:
             core.close()

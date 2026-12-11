@@ -96,11 +96,11 @@
       }
       element("events").replaceChildren(...status.events.map(event =>
         item([`${new Date(event.at).toLocaleTimeString()} · ${event.event}`, event.fault,
-              event.target || event.cell].filter(Boolean).join(" · "))));
+              event.target || event.cell, event.evidence].filter(Boolean).join(" · "))));
       const result = status.result;
       element("score").textContent = result?.expected_cells
         ? `${result.passed ? "Passed" : "Needs review"} · Detected ${result.detected_cells.length}/${result.expected_cells.length} expected cells · ${result.false_positives.length} unexpected impacts · ${result.recovered_ues} UEs recovered`
-        : "";
+        : result?.evidence ? `Passed · ${result.evidence} · ${result.recovered_ues} UEs recovered` : "";
     } catch (error) {
       healthy = false;
       element("message").textContent = error.message;
