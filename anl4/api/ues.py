@@ -25,8 +25,19 @@ def build_rows(document, sample: dict, observation: dict | None) -> list[dict]:
     probes_by_imsi = {}
     for block in sample.get("ue_blocks", {}).values():
         probes = block.get("probe", {}).get("probes", [])
-        for imsi, probe in zip(block.get("imsis", []), probes):
-            probes_by_imsi[(block.get("gnb_id"), imsi)] = (probe, block.get("probe", {}).get("at") or sample.get("at"))
+        imsis = block.get("imsis", [])
+        at = block.get("probe", {}).get("at") or sample.get("at")
+        attributed = {probe["imsi"]: probe for probe in probes if probe.get("imsi")}
+        if attributed:
+            # Join on the tunnel owner, not position: a missing tunnel must
+            # not shift every later probe onto the wrong UE.
+            for imsi, probe in attributed.items():
+                probes_by_imsi[(block.get("gnb_id"), imsi)] = (probe, at)
+        elif len(probes) == len(imsis):
+            # Older collectors did not attribute probes. Fall back only when
+            # the counts match, so a partial block is never misattributed.
+            for imsi, probe in zip(imsis, probes):
+                probes_by_imsi[(block.get("gnb_id"), imsi)] = (probe, at)
 
     legacy = {entry.get("imsi"): entry for entry in (observation or {}).get("subscribers", [])}
 

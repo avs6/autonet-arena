@@ -36,7 +36,7 @@ from anl4.collectors.live import sample as sample_deployment
 from anl4.telemetry.bus import TelemetryBus
 from anl4.assurance.managed import ManagedIncidentTracker
 from anl4.api.ues import router as ues_router
-from anl4.api.live import router as live_router
+from anl4.api.live import LiveHub, router as live_router
 from anl4.api.lab_profiles import router as lab_profiles_router
 from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
 from anl4.domain.lab_profiles import templates as lab_profile_templates
@@ -329,6 +329,8 @@ async def lifespan(app):
     runtime.lab_lock = asyncio.Lock()
     runtime.settings_lock = asyncio.Lock()
     runtime.investigation = runtime.operation = None
+    runtime.live_hub = LiveHub(runtime)
+    await runtime.live_hub.start()
     monitor_task = asyncio.create_task(monitor(runtime))
     resume_task = asyncio.create_task(resume_after_start(runtime))
     telemetry_task = asyncio.create_task(collect_deployment_telemetry(runtime))
@@ -338,6 +340,7 @@ async def lifespan(app):
         monitor_task.cancel()
         resume_task.cancel()
         telemetry_task.cancel()
+        await runtime.live_hub.stop()
         await asyncio.gather(monitor_task, resume_task, telemetry_task, return_exceptions=True)
         tasks = [task for task in (runtime.operation, runtime.investigation) if task]
         if runtime.managed_scenario_task:

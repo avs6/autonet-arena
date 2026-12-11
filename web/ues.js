@@ -18,7 +18,11 @@
   const search = root.querySelector("#ue-search");
   const state = root.querySelector("#ue-state");
   const gnb = root.querySelector("#ue-gnb");
-  const rowHeight = 56;
+  const MIN_TILE = 210;
+  const TILE_ROW = 66;
+  const GROUP_ROW = 34;
+  let columns = 1;
+  let layout = [];
   let fleet;
   let filtered = [];
 
@@ -67,42 +71,107 @@
     button.append(title, scope, outcome);
     button.addEventListener("click", () => detail(ue));
     const item = document.createElement("div");
+    item.className = "ue-tile-wrap";
     item.setAttribute("role", "listitem");
     item.append(button);
     return item;
   }
 
-  function renderWindow() {
-    const offset = Math.max(0, Math.floor(list.scrollTop / rowHeight) - 2);
-    const page = filtered.slice(offset, offset + 30);
-    const total = filtered.length;
-      const top = document.createElement("div");
-      top.style.height = `${offset * rowHeight}px`;
-      const bottom = document.createElement("div");
-      bottom.style.height = `${Math.max(0, total - offset - page.length) * rowHeight}px`;
-      const focusedId = document.activeElement?.dataset.ueId;
-      rows.replaceChildren(top, ...page.map(tile), bottom);
-      if (focusedId) {
-        rows.querySelector(`[data-ue-id="${CSS.escape(focusedId)}"]`)?.focus({preventScroll: true});
+  function measure() {
+    columns = Math.max(1, Math.floor((list.clientWidth - 12) / MIN_TILE));
+  }
+
+  function buildLayout() {
+    measure();
+    const groups = new Map();
+    for (const ue of filtered) {
+      if (!groups.has(ue.gnb)) groups.set(ue.gnb, []);
+      groups.get(ue.gnb).push(ue);
+    }
+    layout = [];
+    let top = 0;
+    for (const [gnb, ues] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const healthy = ues.filter(ue => ue.state === "healthy").length;
+      const fault = ues.filter(ue => ue.state === "fault").length;
+      layout.push({ kind: "group", gnb, count: ues.length, healthy, fault, top, height: GROUP_ROW });
+      top += GROUP_ROW;
+      for (let index = 0; index < ues.length; index += columns) {
+        layout.push({ kind: "tiles", ues: ues.slice(index, index + columns), top, height: TILE_ROW });
+        top += TILE_ROW;
       }
+    }
+    rows.style.height = `${top}px`;
+  }
+
+  function groupRow(row) {
+    const element = document.createElement("div");
+    element.className = "ue-group";
+    element.style.top = `${row.top}px`;
+    element.style.height = `${row.height}px`;
+    const name = document.createElement("strong");
+    name.textContent = row.gnb;
+    const meta = document.createElement("span");
+    meta.textContent = `${row.count} UE${row.count === 1 ? "" : "s"} · ${row.healthy} probe OK · ${row.fault} fault`;
+    element.append(name, meta);
+    return element;
+  }
+
+  function tileRow(row) {
+    const element = document.createElement("div");
+    element.className = "ue-grid-row";
+    element.style.top = `${row.top}px`;
+    element.style.height = `${row.height}px`;
+    element.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    element.append(...row.ues.map(tile));
+    return element;
+  }
+
+  function renderWindow() {
+    if (!layout.length) {
+      rows.replaceChildren();
+      return;
+    }
+    const scroll = list.scrollTop;
+    const viewport = list.clientHeight;
+    let low = 0;
+    let high = layout.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (layout[mid].top + layout[mid].height < scroll - TILE_ROW) low = mid + 1;
+      else high = mid;
+    }
+    const nodes = [];
+    for (let index = low; index < layout.length && layout[index].top < scroll + viewport + TILE_ROW; index += 1) {
+      nodes.push(layout[index].kind === "group" ? groupRow(layout[index]) : tileRow(layout[index]));
+    }
+    const focused = document.activeElement?.dataset.ueId;
+    rows.replaceChildren(...nodes);
+    if (focused) {
+      rows.querySelector(`[data-ue-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    }
   }
 
   function refresh() {
-      if (!fleet) return;
-      const query = search.value.trim().toLowerCase();
-      const site = gnb.value.trim().toLowerCase();
-      filtered = Object.values(fleet.ues).filter(ue =>
-        (!site || ue.gnb.toLowerCase().includes(site)) && (!state.value || ue.state === state.value) &&
-        (!query || [ue.id, ue.name, ue.imsi, ue.gnb, ue.cran, ue.upf]
-          .some(value => value?.toLowerCase().includes(query))));
-      filtered.sort((a, b) => a.gnb.localeCompare(b.gnb) || a.id.localeCompare(b.id));
-      list.scrollTop = Math.min(list.scrollTop, Math.max(0, filtered.length * rowHeight - list.clientHeight));
-      renderWindow();
-      const counts = fleet.summary;
-      summary.textContent = `${counts.ues} UEs · ${counts.registered} registered · ${counts.probes_ok} probes OK`;
-      const headline = document.getElementById("network-summary");
-      if (headline) headline.textContent = summary.textContent;
-      status.textContent = filtered.length ? `${filtered.length} matching UEs · select a tile for details` : "No UEs match this filter";
+    if (!fleet) return;
+    const query = search.value.trim().toLowerCase();
+    const site = gnb.value.trim().toLowerCase();
+    filtered = Object.values(fleet.ues).filter(ue =>
+      (!site || ue.gnb.toLowerCase().includes(site)) && (!state.value || ue.state === state.value) &&
+      (!query || [ue.id, ue.name, ue.imsi, ue.gnb, ue.cran, ue.upf]
+        .some(value => value?.toLowerCase().includes(query))));
+    filtered.sort((a, b) => a.gnb.localeCompare(b.gnb) || a.id.localeCompare(b.id));
+    buildLayout();
+    const last = layout[layout.length - 1];
+    list.scrollTop = Math.min(list.scrollTop, Math.max(0, (last ? last.top + last.height : 0) - list.clientHeight));
+    renderWindow();
+    const counts = fleet.summary;
+    summary.textContent = `${counts.ues} UEs · ${counts.registered} registered · ${counts.probes_ok} probes OK`;
+    const headline = document.getElementById("network-summary");
+    if (headline) headline.textContent = summary.textContent;
+    const grouped = new Set(filtered.map(ue => ue.gnb)).size;
+    status.textContent = filtered.length
+      ? `${filtered.length} matching UEs across ${grouped} gNodeB${grouped === 1 ? "" : "s"} · select a tile for details`
+      : "No UEs match this filter";
   }
 
   list.addEventListener("scroll", renderWindow);
@@ -110,6 +179,13 @@
     list.scrollTop = 0;
     refresh();
   });
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      if (!fleet) return;
+      buildLayout();
+      renderWindow();
+    }).observe(list);
+  }
   arenaLive.subscribe((snapshot, connected, changed) => {
     if (!connected) {
       status.textContent = "Live connection interrupted";

@@ -12,7 +12,7 @@ from anl4.api.security import local_write
 from anl4.domain.store import InventoryConflict, InventoryNotFound
 from anl4.orchestrator.expansion import append_ues, expand, remove_expansion
 from anl4.orchestrator.reconcile import collect, managed, reconcile
-from anl4.domain.models import GNodeB, UE
+from anl4.domain.models import GNodeB
 from anl4.orchestrator.docker_driver import DockerDriver
 
 
@@ -178,13 +178,10 @@ async def _edit_expansions(request, response, expected, reason, edit, lab_profil
             raise HTTPException(409, "A deployment job is already running.")
         try:
             document = await asyncio.to_thread(runtime.inventory.document)
-            if document.scenario not in (None, "us-dev-small"):
-                raise ValueError("Live edits require the dev-small inventory")
+            # Capacity is a placement-budget question (Milestone 2), not a
+            # scenario-name gate. Until the change service lands, accept any
+            # inventory and let the request-size bounds above limit each call.
             desired = await asyncio.to_thread(edit, document)
-            gnbs = sum(isinstance(entity, GNodeB) and managed(entity) for entity in desired.entities)
-            ues = sum(isinstance(entity, UE) and managed(entity) for entity in desired.entities)
-            if gnbs > 60 or ues > 2000:
-                raise ValueError("The driver supports up to 60 managed gNodeBs and 2,000 managed UEs")
             revision = await asyncio.to_thread(runtime.inventory.replace, desired, expected)
         except (InventoryConflict, InventoryNotFound, ValueError) as error:
             translate(error)
@@ -196,8 +193,6 @@ async def _edit_expansions(request, response, expected, reason, edit, lab_profil
 @router.post("/api/deployments/expansions/bulk", status_code=202, dependencies=[Depends(local_write)])
 async def add_bulk(payload: BulkExpansionRequest, request: Request, response: Response,
                    expected: int = Depends(revision_header)):
-    if payload.gnb_count * payload.ue_count > 2000:
-        raise HTTPException(422, "A batch cannot exceed 2,000 UEs")
     ids = ([payload.gnb_id] if payload.gnb_count == 1 else
            [f"{payload.gnb_id}-{index}" for index in range(1, payload.gnb_count + 1)])
     if any(len(gnb_id) > 60 for gnb_id in ids):

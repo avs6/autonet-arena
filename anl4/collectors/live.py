@@ -1,6 +1,7 @@
 """Batched live telemetry from managed containers and shared Open5GS NFs."""
 
 import json
+import re
 import time
 from datetime import datetime, timezone
 
@@ -15,6 +16,10 @@ NF_METRICS = {
     "upf": {"fivegs_upffunction_upf_sessionnbr", "pfcp_peers_active"},
 }
 _GNB_COUNTS: dict[str, tuple[float, int | None, str]] = {}
+# UERANSIM logs the owner of each tunnel when a PDU session comes up:
+# [999700001000102|app] ... TUN interface[uesimtun0, 10.66.0.10] is up.
+TUN_PATTERN = re.compile(
+    r"\[(\d{15})\|app\].*TUN interface\[(uesimtun\d+), ([0-9.]+)\] is up")
 
 
 def _compose_service(driver: DockerDriver, service: str):
@@ -70,6 +75,27 @@ def _last_probe(container) -> dict:
         return {"status": "unavailable", "probes": []}
 
 
+def _tunnel_owners(container) -> dict[str, str]:
+    """Map uesimtunN to IMSI from the UE's own PDU-session log lines.
+
+    UERANSIM numbers tunnels in the order sessions come up, not by IMSI, so
+    the probe order alone cannot identify a UE when one session is missing.
+    The log line is emitted per successful session and names both the IMSI and
+    the tunnel, which makes the join stable across partial failures.
+    """
+    try:
+        lines = container.logs(tail=800).decode(errors="replace").splitlines()
+    except Exception:
+        return {}
+    owners = {}
+    for line in lines:
+        match = TUN_PATTERN.search(line)
+        if match:
+            imsi, interface, _ = match.groups()
+            owners[interface] = imsi
+    return owners
+
+
 def sample() -> dict:
     driver = DockerDriver()
     try:
@@ -93,11 +119,17 @@ def sample() -> dict:
                 gnbs[entity_id] = {"status": container.status, "ue_count": last[1]}
             elif role == "ue":
                 probe = managed.get(f"probe-{entity_id}")
+                probe_data = _last_probe(probe) if probe else {"status": "unavailable", "probes": []}
+                owners = _tunnel_owners(container)
+                for item in probe_data.get("probes", []):
+                    owner = owners.get(item.get("interface"))
+                    if owner:
+                        item["imsi"] = owner
                 blocks[entity_id] = {
                     "status": container.status, "gnb_id": container.labels.get("anl4.gnb"),
                     "imsis": [value for value in container.labels.get("anl4.imsis", "").split(",") if value],
                     "expected_ues": len(container.labels.get("anl4.imsis", "").split(",")),
-                    "probe": _last_probe(probe) if probe else {"status": "unavailable", "probes": []},
+                    "probe": probe_data,
                 }
         extended = sample_extended(driver, managed, services)
         return {
