@@ -1,14 +1,17 @@
-# ANL4 v2 · Scaled real 5G lab with pluggable agents and TM Forum autonomy levels
+# AutoNet Arena (ANL4 v2) · Scaled real 5G lab with pluggable agents and TM Forum autonomy levels
 
 Status: draft plan · 2026-12-09 · `plan.md` (v1) stays the reference for the original single-site lab
+**Superseded (2026-12-11): see [`plan-v3.md`](plan-v3.md) for the consolidated status, review findings and detailed execution plan. This file remains the design history.**
+
+**Implementation status (2026-12-11):** milestones 0 and 1 are done. Milestone 2 is in progress and currently single-host. Milestone 4 is in progress: the managed fault scenario runner and 22 fault mechanisms exist; the 15 protocol and capacity mechanisms are individually verified in Docker (2026-12-11), and the chaos scheduler, correlator and L4 guardrails are not built. Milestones 3 and 5–13 have not started.
 
 ## 1. Goals
 
 1. **Separate the agent framework from the network.** The lab never imports agent code. Any agent harness (Deep Agents today; Claude Agent SDK, LangGraph, OpenAI Agents, a vendor product, or a plain rules engine tomorrow) plugs in through one versioned contract.
 2. **A real data model** of a mobile network: cell sites with gNodeBs, C-RAN hub sites with one or more UPFs (or a shared regional UPF), regional cores with AMF/SMF, transport links, data networks and edge apps — each with geographic coordinates.
-3. **No simulation: every element is a real running function.** Each gNodeB, UPF, SMF, AMF and UE in the inventory is a real Open5GS / UERANSIM process in its own container, with real N2/N3/N4/N6 traffic. The same code runs two deployment profiles:
-   - `dev-small` laptop acceptance profile — the three existing Compose UEs plus two managed gNodeBs with three UEs each: **nine UEs, three gNodeBs total**. Allow a six to ten UE run by adjusting managed block sizes. Prove attach, PDU session, N3/N6 HTTP probe, managed gNodeB fault detection, and recovery before expanding.
-   - `server-national` — first deploy on **one dedicated Linux Docker VM**. Start with the laptop topology, then ramp in measured steps (10, 25, 50, 100 C-RAN sites). The target is ~100 C-RAN sites, ~1,000 gNodeBs, ~10,000 UEs, subject to real capacity measurements (§6.6). Add a second VM only when a measured bottleneck calls for one; the orchestrator needs an explicit host placement driver and cross-host path tests before distributing functions.
+3. **No simulation: every element is a real running function, at any size, on any number of hosts.** Each gNodeB, UPF, SMF, AMF and UE in the inventory is a real Open5GS / UERANSIM process in its own container, with real N2/N3/N4/N6 traffic. One code path runs every size; only the scenario (what) and the deployment profile (where) change (§6):
+   - **Laptop:** scenario `dev-small` (1 region, 2 C-RAN sites, 2 UPFs, 3 gNodeBs, 6–10 UEs, fully managed core) with profile `laptop` (one host, local bridges). A second laptop profile, `laptop-2vm`, runs the same scenario across two Hyper-V Linux VMs to rehearse multi-host.
+   - **On-prem VMs:** scenario `national` (~100 C-RAN sites, ~1,000 gNodeBs, ~10,000 UEs) with profile `onprem` listing one or more VMs. Adding a VM means adding a host to the profile; the orchestrator places pods across hosts and joins them with `ipvlan-l2` over a VLAN trunk (overlay as fallback). Scale is ramped and measured (10 → 25 → 50 → 100 C-RAN sites).
 4. **Edit the network live from the web console**: add or move UEs, gNodeBs, UPFs, SMFs, sites. The orchestrator turns each edit into real containers, networks and subscriber records.
 5. **Random fault injection** on the real lab (seeded and reproducible), with a recorded answer key used to score each diagnosis.
 6. **TM Forum autonomy levels as real behaviour.** **L3 (default): human in the loop is mandatory** for every change. **L4: the system executes automatically** within approved intent and policy, with humans supervising and handling escalations (§9).
@@ -20,11 +23,12 @@ Status: draft plan · 2026-12-09 · `plan.md` (v1) stays the reference for the o
 
 Non-goals for v2: a synthetic or digital-twin simulator, radio propagation or RF modelling (UERANSIM simulates the radio link only logically), real UE mobility/handover.
 
-### Deployment and address profiles
+Change log:
 
-The laptop keeps its Docker Desktop default bridge and uses `10.96.0.0/11` for managed fronthaul. The dedicated VM reserves **the whole `172.17.0.0/16` for managed fronthaul**, split into `/24` networks, one per C-RAN (256 available C-RAN bridge networks). Configure Docker's default bridge and automatic pools elsewhere before starting ANL4; run `deploy/check_host.py` to reject overlaps. UE tunnel pools, core, N3 and N6 networks use separate address space. See `deploy/NETWORKING.md` and `deploy/vm.env.example`.
-
-For a later second VM, use an attachable Swarm overlay as the first transport candidate; consider macvlan only where the physical VLAN design supports it. Before placing functions on separate hosts, demonstrate SCTP N2, GTP-U N3, PFCP N4, SBI discovery, N6 return routes, and end-to-end UE HTTP probes on the selected network. Do not equate a connected Docker overlay with a working 5G user plane. Keep the control plane and subscriber database on the first VM initially; distribute RAN/UPF only after those tests. Record actual host CPU, memory, registration rate, probe time, and network throughput at every ramp step.
+- 2026-12-09 — §6 rewritten as a multi-host design: scenario separate from deployment profile, hosts and placement in the inventory, pods, a driver chosen per network with `ipvlan-l2` as the on-prem default (overlay as fallback), a node agent per host, a fully managed core, and a test ladder from laptop to N VMs. Goal 3 restored to laptop, one VM or several VMs through the same code; the `172.17.0.0/16` reservation and "add a second VM only when measured" are withdrawn.
+- 2026-12-09 — Product named **AutoNet Arena**; brand theme with an NVIDIA-family green accent (§12.0); all views rendered from data with every UE shown and self-updating animation; lab profiles built, saved, versioned and loaded in the UI (§12.4); 16 additional real faults and a fault scenario library (§7); productization rules (§16).
+- 2026-12-09 — §12 rewritten as two apps (operator console, expo show app) on React + TypeScript with a shared map; §13.2 rewritten: TM Forum becomes the main external interface with a three-pillar compliance definition, a three-tier API set and writes through TMF652 orders (L3 approval as `held`); milestones reordered around an expo critical path (TMF tier 1 moved from 9 to 3).
+- 2026-12-09 (commit `4b24d72`) — goal 3 narrowed to single VM first; deployment and address profiles added (superseded by §6).
 
 ## 2. Review of the current project
 
@@ -65,7 +69,7 @@ What blocks the v2 goals:
 │ Network domain │   │ Assurance core    │     │ Tool gateway          │     │ Harness runner        │
 │  inventory     │   │  detector         │     │  read-only tools      │◄────┤  contract v1          │
 │  orchestrator  │──►│  correlator       │     │  (HTTP + MCP server)  │     │  adapters:            │
-│  (Docker SDK)  │   │  incident store   │     │  propose_action only  │     │   deepagents (today)  │
+│  (per host)    │   │  incident store   │     │  propose_action only  │     │   deepagents (today)  │
 │  fault engine  │   │  autonomy policy  │◄────┤                       │     │   rules (baseline)    │
 │  collectors    │   │  action executor  │     │  evidence source:     │     │   remote HTTP/MCP     │
 │                │   │  answer key       │     │   direct | lakehouse  │     │   claude-agent-sdk …  │
@@ -76,7 +80,8 @@ What blocks the v2 goals:
 │                   · Kafka/Redpanda · Databricks · Dell AIDP        │  ← optional aggregation
 └────────────────────────────────────────────────────────────────────┘
         ▲
-        │ real containers: Open5GS NFs · UERANSIM gNBs/UEs · probes · N6 routers · edge apps
+        │ node agent on each host (collectors + fault injectors)
+        │ real containers on hosts 1..N: Open5GS NFs · UERANSIM gNBs/UEs · probes · N6 routers · edge apps
 ```
 
 Key rules:
@@ -84,7 +89,7 @@ Key rules:
 - **The harness only sees the tool gateway and the incident contract.** It never holds the Docker socket, orchestrator, or lakehouse credentials.
 - **The harness can only *propose* actions.** The autonomy policy (§9) decides whether a human must approve (L3) or the executor may apply it (L4). The executor always re-checks live preconditions and verifies the result.
 - **The answer key never leaves the platform.** Injected-fault records are kept for scoring only; incidents carry symptoms, not fault names (same principle as v1).
-- **One code path, two sizes.** `dev-small` and `server-national` differ only in the scenario file and host settings.
+- **One code path, any size, any number of hosts.** A scenario says what network to build; a deployment profile says which hosts and network drivers to use (§6.2). The laptop is a one-host profile.
 
 ## 4. Repository layout
 
@@ -93,14 +98,15 @@ One repo, split into packages with import boundaries enforced by `import-linter`
 ```text
 anl4/
   domain/            # pydantic models, ids, geo helpers, IP address plan, inventory store
-  orchestrator/      # desired-vs-actual reconciler, Docker SDK driver, config templates, host checks
+  orchestrator/      # per-host reconciler, placement, HostDriver (Docker) and NetworkDriver (bridge/ipvlan/macvlan/overlay), templates
+  agent/             # node agent: per-host collectors and fault injectors (built as anl4-agent image)
   faults/            # fault catalog + real injectors, chaos scheduler, answer-key ledger
   collectors/        # Open5GS metrics scrape, UERANSIM status, probe fleet, log shipping
   telemetry/         # event schema, bus, sinks/{memory,parquet,kafka,databricks,aidp}
   assurance/         # detector, correlator, incidents, autonomy policy, executor, evaluation
   tools/             # tool gateway: HTTP routes + MCP server, evidence sources
   intent/            # intents, feasibility, compliance, intent reports (§13.1)
-  tmf/               # TM Forum Open API facades (§13.2)
+  tmf/               # TM Forum Open APIs: generated models, TMF630 behaviour, orders, CTK runs (§13.2)
   assessment/        # autonomy level self-assessment (§13.3)
   knowledge/         # runbooks, incident memory, search, post-incident reports (§13.6)
   auth/              # OIDC login, roles, two-person rule (§13.9)
@@ -116,14 +122,20 @@ anl4/
       remote/        # proxy to an out-of-process harness over HTTP
       multidomain/   # coordinator + RAN/transport/core/edge agents (§13.5)
   api/               # FastAPI routers; console.py shrinks to app assembly
-web/
-  map/               # US map, layers, animation
+web/               # React + TypeScript + Vite workspace (§12)
+  packages/map/      # MapLibre + deck.gl layers and animation, shared by both apps
+  packages/theme/    # colour legend, typography, dark/light
+  packages/api/      # REST + WebSocket client generated from the platform OpenAPI
+  apps/console/      # operator console and partner portal
+  apps/show/         # expo show app and director page
+show/storylines/     # storyline YAML for the show app
   ...                # existing console, topology, incident views
 lab/
   templates/         # gnb.yaml, ue.yaml, upf.yaml, smf.yaml, amf.yaml … rendered per element
   ...                # existing scripts (probe.py, n6-route.sh, core.sh)
-scenarios/           # dev-small.yaml, server-national.yaml, …
-deploy/              # host prep for the large server (sysctls, daemon.json, runbook, reverse proxy, Keycloak)
+scenarios/           # dev-small.yaml, national.yaml, … (what network)
+profiles/            # laptop.yaml, laptop-2vm.yaml, onprem.yaml, … (which hosts, drivers, pools)
+deploy/              # host prepare/check, VLAN sub-interfaces, local registry, reverse proxy, Keycloak, runbook
 knowledge/runbooks/  # runbook Markdown files
 ```
 
@@ -131,23 +143,26 @@ Import rules: `harness.adapters.*` may import only `harness.contract`. `domain` 
 
 ## 5. Data model
 
-All entities share: `id` (stable slug, e.g. `cran-dfw-03`), `name`, `kind`, `labels`, `admin_state` (`unlocked`/`locked`), `created_at`, and a `deployment` block filled by the orchestrator (`container_id`, `ip_addresses`, `image_digest`, `status`). Geo entities carry `location: {lat, lon}` (WGS84) and an optional `address`. Coordinates are metadata for the map and correlation; they do not change packet behaviour.
+All entities share: `id` (stable slug, e.g. `cran-dfw-03`), `name`, `kind`, `labels`, `admin_state` (`unlocked`/`locked`), `created_at`, a `placement` block (`host`, `pod`) set by the placement policy, and observed `deployment` state kept in a separate table (`container_id`, `ip_addresses`, `image_digest`, `status`). Geo entities carry `location: {lat, lon}` (WGS84) and an optional `address`. Coordinates are metadata for the map and correlation; they do not change packet behaviour.
 
 | Entity | Key fields | Relationships | Realised as |
 | --- | --- | --- | --- |
+| `Host` | name, Docker endpoint, `lab_nic`, cpu/memory budget, roles | runs pods; from the deployment profile | a Linux VM or the laptop |
 | `Region` | name, bbox | has core sites, C-RAN sites | grouping only |
 | `CoreSite` (regional/national DC) | location, tier | hosts NFs: AMF, SMF, NRF, AUSF/UDM/UDR, PCF, (central UPF) | Docker network `core-<region>` |
 | `CranSite` (hub) | location, region, `upf_mode` | hosts 0..n UPFs, transport aggregation | networks `n3-<cran>`, `n6-<cran>` |
-| `CellSite` | location, cran_site, structure (`macro`/`small`) | hosts 1..n gNodeBs | `fh-<cell>` link to its C-RAN |
+| `CellSite` | location, cran_site, structure (`macro`/`small`) | hosts 1..n gNodeBs | gNodeBs join `fh-<cran>` of its C-RAN |
 | `GNodeB` | gnb_id, plmn, tac, `cu_site` | belongs to cell site; N2 to AMF set; N3 to UPF(s) | UERANSIM `nr-gnb` container |
 | `Cell` | nci, tac | belongs to gNodeB | gNodeB config |
 | `NetworkFunction` | `nf_type` (AMF, SMF, UPF, NRF, …), version, `site_id` | UPF: serves C-RAN(s), N6 next hop, DNNs | Open5GS container per NF |
+| SMF ↔ UPF control | `controls` relationship SMF → UPF(s), selection by TAC/DNN | per region | SMF config lists its UPFs |
 | `UpfSelectionPolicy` | mode: `distributed-per-cran` / `shared-regional` / `multi-upf-weighted` / `by-dnn` | rendered into SMF/UPF config | SMF config |
 | `DataNetwork` | dnn, ue_pool (CIDR), s_nssai | served by UPFs | UPF/SMF config |
 | `EdgeApp` | endpoint, dnn, site | reached over N6 | HTTP container behind an N6 router |
 | `Link` | a, b, `link_type` (fronthaul, backhaul, N2, N3, N4, N6), `srlg` (shared-risk group) | edges of the graph | Docker network or veth; faults via `tc`/`iptables`/disconnect |
 | `Subscriber` | synthetic IMSI, subscribed DNNs, slice | provisioning | MongoDB record |
-| `UE` | subscriber, location, serving gNodeB, traffic profile | attaches to one gNodeB | one tunnel in a UERANSIM `nr-ue` process (many UEs per process) |
+| `UE` | subscriber, location, serving gNodeB, traffic profile | attaches to one gNodeB | one tunnel in a UE block |
+| `UeBlock` | gNodeB, first IMSI, count (≤ 100) | groups UEs into one process | one `nr-ue -n <count>` container + probe fleet |
 
 §13 adds `Intent`, `Slice`, `MaintenanceWindow`, `CustomerTicket`, `Runbook` and `User`/`Role`.
 
@@ -155,14 +170,13 @@ Runtime state (streamed, not stored as inventory): NF/site/link `oper_state`, lo
 
 Storage: SQLite (SQLModel) for inventory, incidents, approvals, autonomy settings, audit log and the answer key; Postgres when the server deployment wants it. Inventory changes are versioned (`inventory_revision`) and approvals are bound to the revision.
 
-**IP address plan:** a deterministic allocator in `domain/` hands out subnets per network (`core-<region>`, `n3-<cran>`, `n6-<cran>`, UE pools per DNN per UPF), so configs are reproducible and the map can show addresses.
+**IP address plan:** a deterministic allocator in `domain/` hands out subnets per network (`mgmt`, `core-<region>`, `n3-<cran>`, `n6-<cran>`, `fh-<cran>`, UE pools per DNN per UPF) from the profile's pools, plus a per-host range on networks that span hosts, so configs are reproducible and the map can show addresses.
 
-Scenario example (`scenarios/server-national.yaml`; `dev-small.yaml` has the same shape with tiny numbers):
+Scenario example (`scenarios/national.yaml`; `dev-small.yaml` has the same shape with tiny numbers). The scenario carries no host information; the deployment profile (§6.2) is chosen at `anl4 up` time:
 
 ```yaml
 name: us-national-100
 seed: 42
-profile: server-national
 regions: auto                      # 4–6 regions from the metro list
 core:
   amf_per_region: 1
@@ -179,58 +193,263 @@ ues:
   count: 10000
   per_ue_process: 100              # UERANSIM nr-ue -n
   probe_sample: 0.05               # share of UEs probed each round
-rollout:
-  batch_size: 50                   # containers started per wave
 ```
 
-## 6. Network domain: the lab orchestrator
+## 6. Network domain: multi-host lab orchestrator
 
-### 6.1 Desired state vs. actual state
+### 6.1 Principles
 
-Compose cannot add elements at runtime, so v2 replaces it (for everything except optional shared infrastructure) with an **orchestrator** using the Docker SDK:
+- **What runs is separate from where it runs.** A *scenario* describes the network (regions, C-RAN sites, gNodeBs, UPFs, UEs). A *deployment profile* describes the hosts, the network driver, address pools and capacity. Any scenario can run with any profile.
+- **One code path at every size.** The laptop is simply a one-host profile. The same orchestrator, renderer, network logic and node agent run on the laptop and on 1..N on-prem VMs. Nothing is laptop-specific or Compose-specific.
+- **Every element is real.** Every Open5GS function, gNodeB and UE is a real process in a container, including the whole core. Compose is retired once the orchestrator manages the core.
+- **The orchestrator owns all addresses.** Every IP comes from the inventory's address plan, so addresses are consistent across hosts whatever the network driver.
 
-1. The inventory is the *desired* state.
-2. The reconciler reads the *actual* state from Docker (labels `anl4.entity=<id>`, `anl4.revision=<n>`).
-3. It computes a plan (create / update / remove), renders configs from `lab/templates/`, and applies them in dependency order: networks → MongoDB/NRF/SCP → AMF/SMF/UPF → N6 routers/edge → gNodeBs → subscribers → UE processes → probes.
-4. It rolls out in waves (`rollout.batch_size`) and waits for readiness at each layer (AMF NGAP listening, gNodeB NG Setup done, UE registered).
+```text
+ scenario (what)  ──┐
+                    ├─► generator ─► inventory (desired state, with placement.host)
+ profile (where)  ──┘                         │
+                                              ▼
+                                   orchestrator ── one worker per host ──► Docker Engine on host 1..N
+                                              ▲                                     │
+                                   node agent per host ◄── events, metrics, probes ─┘
+                                              │
+                                              └──► telemetry bus (Redpanda)
+```
 
-The UI's "Add gNodeB" is therefore: inventory write → reconcile → container up → NG Setup confirmed → map shows it live. A failed step leaves the element in `deployment.status=failed` with the reason.
+### 6.2 Scenarios and deployment profiles
 
-### 6.2 What each element becomes
+| Layer | Answers | File | Laptop | On-prem VMs |
+| --- | --- | --- | --- | --- |
+| Scenario | What network | `scenarios/*.yaml` | `dev-small`: 1 region, 2 C-RAN, 2 UPFs, 3 gNodeBs, 6–10 UEs | `national`: 5 regions, 100 C-RAN, ~1,000 gNodeBs, 10,000 UEs |
+| Deployment profile | Where and how | `profiles/*.yaml` | `laptop`: 1 host, local bridges | `onprem`: 1..N hosts, `ipvlan-l2` across hosts |
+| Placement | Which host runs each element | computed, stored on each entity as `placement.host` | everything on `local` | spread by policy (§6.3) |
 
-- **gNodeB:** one `nr-gnb` container with rendered `gnb.yaml` (gnb_id, TAC, AMF address, N2/N3 bind IPs on its cell-site network).
-- **UEs:** one `nr-ue` container per block of UEs (`nr-ue -n <count>`, consecutive IMSIs), attached to its gNodeB. Adding 500 UEs to a site = provision 500 subscribers + start 5 processes. Moving a UE to another gNodeB = re-provision it into a block that points at the new gNodeB (re-attach, not handover).
-- **UPF / SMF / AMF:** one Open5GS container each, config rendered from the selection policy (which UPFs an SMF controls, which DNNs and pools a UPF serves, N6 next hop).
-- **Probes:** a probe fleet process per UE container that runs the existing `probe.py` logic bound to each `uesimtunN` interface, sampling `probe_sample` of the UEs each round. This replaces the per-UE `docker compose exec`.
+Usage: `anl4 up --scenario dev-small --profile laptop`, or `anl4 up --scenario national --profile onprem`. The console offers the same choice. Changing size means editing scenario numbers; adding a VM means adding a host to the profile.
 
-### 6.3 Telemetry collection (real sources only)
+Profile schema:
 
-- Open5GS NF metrics (Prometheus endpoints on AMF/SMF/UPF, enabled in rendered configs) scraped every 5–15 s.
-- UERANSIM state via `nr-cli` (`status`, `ps-list`, gNodeB `ue-count`), batched per container instead of per UE.
+| Field | Meaning |
+| --- | --- |
+| `hosts[]` | `name`, `docker` endpoint (`unix://`, `ssh://user@host`, `tcp+tls://`), `lab_nic` (the trunk NIC for multi-host networks), `cpu`, `memory_gb`, `roles` (`control`, `core`, `ran`), labels |
+| `network.multi_host_driver` | `none` (single host), `ipvlan-l2` (on-prem default), `macvlan`, `overlay` |
+| `network.mtu` | Lab MTU (1500 on ipvlan/macvlan; about 1450 on overlay) |
+| `network.vlans` | VLAN IDs for networks that span hosts (ipvlan/macvlan) |
+| `pools` | Address blocks the allocator carves (one lab block, or per-kind blocks) |
+| `placement.policy` | `pack`, `spread-cran-pods`, or `pinned` (explicit host per pod) |
+| `rollout` | Batch size per host, registration pacing (UEs per second per AMF) |
+| `registry` | Image registry on the control host that every host pulls from |
+
+```yaml
+# profiles/laptop.yaml — one host, everything local
+hosts:
+  - {name: local, docker: "unix:///var/run/docker.sock", cpu: 6, memory_gb: 12, roles: [control, core, ran]}
+network: {multi_host_driver: none, mtu: 1500}
+pools: {lab: 10.64.0.0/10}
+placement: {policy: pack}
+rollout: {batch_size: 10, ue_attach_per_second: 5}
+registry: local
+
+# profiles/laptop-2vm.yaml — two Hyper-V Linux VMs on the laptop (rehearses on-prem)
+hosts:
+  - {name: hv1, docker: "ssh://anl4@192.168.50.11", lab_nic: eth1, cpu: 3, memory_gb: 6, roles: [control, core]}
+  - {name: hv2, docker: "ssh://anl4@192.168.50.12", lab_nic: eth1, cpu: 3, memory_gb: 6, roles: [ran]}
+network:
+  multi_host_driver: ipvlan-l2
+  mtu: 1500
+  vlans: {mgmt: 2100, core: [2101], n3_regional: [2111]}
+pools: {lab: 10.64.0.0/10}
+placement: {policy: spread-cran-pods}
+registry: "hv1:5000"
+
+# profiles/onprem.yaml — on-prem hypervisor, 1..N VMs
+hosts:
+  - {name: vm1, docker: "ssh://anl4@10.0.0.11", lab_nic: ens224, cpu: 64, memory_gb: 512, roles: [control, core]}
+  - {name: vm2, docker: "ssh://anl4@10.0.0.12", lab_nic: ens224, cpu: 64, memory_gb: 512, roles: [ran]}
+network:
+  multi_host_driver: ipvlan-l2      # or overlay if a VM is on another L2 segment
+  mtu: 1500
+  vlans: {mgmt: 2100, core: [2101, 2105], n3_regional: [2111, 2115]}
+pools: {lab: 10.64.0.0/10}
+placement: {policy: spread-cran-pods}
+rollout: {batch_size: 50, ue_attach_per_second: 50}
+registry: "vm1:5000"
+```
+
+### 6.3 Placement: pods
+
+Elements that talk heavily to each other are placed together as a **pod**. A pod always lands on one host.
+
+| Pod | Contains | Host role |
+| --- | --- | --- |
+| **Control** | Console/API, MongoDB, telemetry bus (Redpanda), image registry, orchestrator | `control` |
+| **Regional core** (one per region) | AMF, SMF(s), NRF, SCP, AUSF, UDM, UDR, PCF, NSSF, BSF | `core` |
+| **C-RAN** (one per C-RAN site) | Its UPF(s), N6 router, edge app, every gNodeB of its cell sites, their UE blocks and probe fleets | `ran` |
+| **Regional UPF** (only in `shared-regional` UPF mode) | The shared UPF(s), N6 router and edge app for the region | `ran` or `core` |
+
+Placement policies:
+
+- `pack` — fill hosts in order until their CPU/memory budget is used (laptop, single VM).
+- `spread-cran-pods` — control and core pods on their role hosts; C-RAN pods distributed across `ran` hosts by estimated footprint, keeping each region's pods together where they fit.
+- `pinned` — the profile names a host per pod (for demos that must show a specific layout).
+
+Placement uses per-element footprint budgets (§6.11). If a host's budget would be exceeded, the plan is rejected before anything starts, with the shortfall shown.
+
+Traffic that crosses hosts with this placement:
+
+| Interface | Crosses hosts? |
+| --- | --- |
+| N2 SCTP (gNodeB → AMF) | yes |
+| N4 PFCP (SMF → UPF) | yes |
+| SBI inside a regional core | no |
+| UDR → MongoDB | yes |
+| Management, telemetry, image pulls | yes |
+| N3 GTP-U (gNodeB → UPF) | only in `shared-regional` UPF mode |
+| N6 (UPF → edge) | no |
+| Fronthaul (UE ↔ gNodeB radio link simulation) | no |
+
+The user plane stays on one host in the default mode, which keeps both risk and overhead low.
+
+### 6.4 Networks and drivers
+
+**Rule:** a network whose members are all on one host is a **local bridge**. A network whose members span hosts uses the profile's **multi-host driver**. On the laptop every network is a local bridge, through the same code.
+
+| Network | Members | One host | Several hosts |
+| --- | --- | --- | --- |
+| `mgmt` | Node agents, console, MongoDB, bus, registry, every NF's management side | bridge | multi-host driver |
+| `core-<region>` | Regional core NFs, gNodeB N2 side, UPF N4 side | bridge | multi-host driver |
+| `n3-<region>` (`shared-regional` mode only) | gNodeBs of the region + regional UPF | bridge | multi-host driver |
+| `fh-<cran>` | gNodeBs and UE blocks of one C-RAN pod | bridge | bridge (pod is on one host) |
+| `n3-<cran>`, `n6-<cran>` | UPF, gNodeBs, N6 router, edge of one C-RAN pod | bridge | bridge |
+
+Multi-host drivers:
+
+| Driver | Use | Notes |
+| --- | --- | --- |
+| **`ipvlan-l2`** (on-prem default) | VMs share an L2 segment via a VLAN trunk | No encapsulation; full MTU. All containers share the VM NIC's MAC, so no hypervisor security changes and no MAC explosion on the virtual switch (about 1,000 gNodeBs join the core networks). |
+| `macvlan` | Same, when separate MACs are wanted | Needs promiscuous / forged transmits / MAC spoofing on the virtual switch; one MAC per container. |
+| `overlay` (fallback) | A VM on a different L2 segment, or a future cloud host | Swarm initialised only to provide attachable overlay networks. VXLAN costs 50 bytes: lab MTU about 1450, UE tunnel MTU about 1400 to leave room for GTP-U. Ports 2377/tcp, 7946/tcp+udp, 4789/udp between hosts. |
+| Kubernetes (later) | More than a handful of hosts | Same driver interface; not needed for 2–3 VMs. |
+
+**Containers, not Swarm services.** UEs and UPFs need `/dev/net/tun`, `NET_ADMIN` and sysctls, which Swarm services have historically not supported. The orchestrator always creates plain containers on each host; Swarm, where used, only provides overlay networking.
+
+**VLAN design (ipvlan/macvlan).** Each lab VM has two NICs:
+
+- **NIC 1 — management:** SSH, Docker API, operator access to the console.
+- **NIC 2 — lab trunk:** a VLAN trunk carrying only lab traffic. Docker allows one macvlan/ipvlan L2 network per parent interface, so every network that spans hosts gets its own VLAN sub-interface (`ens224.2101`, …), created by host preparation from the profile.
+
+At national scale that is about 11 VLANs: `mgmt` (1), `core-<region>` (5), and `n3-<region>` (up to 5, only if `shared-regional` mode is used). Ask the infrastructure team for those VLAN IDs trunked to NIC 2 on every lab VM, and one private address block that is not routed elsewhere (for example `10.64.0.0/10`).
+
+**Addressing rules:**
+
+- Every container gets a static IP from the inventory. Docker never assigns addresses on lab networks.
+- On networks that span hosts, the profile also gives each host its own `ip-range` within the subnet, because Docker's address management is per host. This prevents two hosts ever issuing the same address.
+- Pools come only from the profile (no environment variables) and are checked on every host against its existing networks and routes.
+- **ipvlan/macvlan hosts cannot reach their own containers through the parent interface.** So the console, node agent, MongoDB, bus and registry run as containers on `mgmt`; operators reach the console through a port published on NIC 1. No host shim interfaces are needed.
+
+### 6.5 Orchestrator
+
+1. **Desired vs actual, per host.** The inventory (with `placement.host`) is desired state. One worker per host reads that host's actual state from its Docker Engine (labels `anl4.entity`, `anl4.host`, `anl4.revision`, `anl4.config_hash`) and computes create / update / remove.
+2. **Global dependency order, parallel inside each stage:** networks (all hosts) → control pod → regional core pods → C-RAN pods (UPF, N6 router, edge → gNodeBs → subscribers → UE blocks → probe fleets). Hosts work in parallel within a stage; within a host, elements start in batches (`rollout.batch_size`).
+3. **Registration pacing.** UE blocks are started so that attach attempts stay under `rollout.ue_attach_per_second` per AMF, avoiding registration storms at national scale.
+4. **No local file mounts.** Nothing is bind-mounted from the machine running the orchestrator:
+   - an `anl4-lab` image contains the lab scripts (probe fleet, core start-up, N6 route, tc/iptables helpers);
+   - rendered configs are copied into each container before it starts (`put_archive`);
+   - all images are pinned by digest and pulled from the registry on the control host (also covers offline venues).
+5. **Readiness per layer:** NRF up and NFs registered; AMF NGAP listening; SMF–UPF PFCP association; gNodeB NG Setup; UE registered with a PDU session; probe HTTP success.
+6. **Failures stay local.** A failed element is marked `deployment.status = failed` with a reason; the rest of its batch and other hosts continue. Elements that depend on it are marked `blocked`.
+7. **Host loss.** If a host is unreachable, its elements are marked `unreachable` and stay placed there. Moving pods to another host is an explicit profile or placement change, never automatic. Host loss is also available as a fault (§7).
+8. **Driver interface.** `HostDriver` (Docker today; Kubernetes later) and `NetworkDriver` (`bridge`, `ipvlan-l2`, `macvlan`, `overlay`) are interfaces, so a new host type or network type doesn't change the reconciler.
+9. **Safe edits.** Inventory edits during a reconcile are refused; managed elements change only through the orchestrator's APIs (and, later, TMF ordering). Observed deployment state is stored separately from desired state.
+
+### 6.6 What each element becomes
+
+- **Regional core pod:** one container per Open5GS NF (AMF, SMF(s), NRF, SCP, AUSF, UDM, UDR, PCF, NSSF, BSF), configs rendered from inventory. Each SMF's config lists the UPFs it controls and their selection rules (by TAC/DNN), from the SMF↔UPF relationship in the data model.
+- **MongoDB (control pod):** subscriber database shared by all regions' UDRs (one per region later if measurement calls for it). Subscribers are provisioned from inventory in batches before their UE blocks start.
+- **UPF:** one container per UPF entity, with its UE pool, DNNs, N3/N4/N6 addresses and N6 routes rendered from inventory.
+- **N6 router and edge app:** per C-RAN pod (or per region in `shared-regional` mode).
+- **gNodeB:** one `nr-gnb` container: NCI encoding `gnb_id << (36 - idLength)`, TAC, AMF address on `core-<region>`, N3 address on `n3-<cran>` (or `n3-<region>`), radio-link address on `fh-<cran>`.
+- **UE block:** one `nr-ue -n <count>` container per block of up to 100 consecutive IMSIs, attached to `fh-<cran>`. UE blocks are explicit inventory entities.
+- **Probe fleet:** one per UE block, sharing its network namespace and probing every `uesimtunN`, sampling `probe_sample` of UEs per round.
+
+### 6.7 Node agent
+
+One container per host (`anl4-agent`) with that host's Docker socket and the network tools it needs (it enters container namespaces to read and change routes and `tc`).
+
+- **Collects:** container events and stats, gNodeB status (`nr-cli`), probe fleet output, NF metrics scraped locally, routes, `tc -s`, interface counters, parsed NF log events.
+- **Injects faults locally** on instruction from the platform: `tc` delay/loss/rate, `iptables` drops, container stop/start, route removal, network disconnect.
+- **Publishes** everything to the telemetry bus on `mgmt`, tagged with host and entity ids.
+- **Authenticates** to the platform with a per-host token; it accepts fault instructions only from the platform.
+
+This replaces central `exec` calls into hundreds of containers, which would not scale across hosts.
+
+### 6.8 Telemetry collection (real sources only)
+
+- Open5GS NF metrics (metrics server enabled in rendered configs), scraped by the local node agent every 5–15 s.
+- UERANSIM state via `nr-cli` (`status`, `ps-list`, gNodeB `ue-count`), batched per container.
 - Probe fleet results (HTTP status, latency, interface, source IP).
-- Container state and resource stats from the Docker events API.
-- NF logs via a log shipper (Vector or Fluent Bit) with parsing for key events (NG Setup, registration, `PDU Session Establishment Reject cause [...]`, PFCP association).
-- Link state: `ip route`, `tc -s qdisc`, interface counters on UPFs and routers.
+- Container state and resource stats from each host's Docker events and stats APIs.
+- NF logs parsed for key events (NG Setup, registration, `PDU Session Establishment Reject cause [...]`, PFCP association).
+- Link state: routes, `tc -s qdisc`, interface counters on UPFs, gNodeBs and routers.
 
-No metric is invented. Radio KPIs such as RSRP/SINR are not available from UERANSIM and are left out.
+The telemetry bus is **Redpanda** (Kafka-compatible) in the control pod, because Dell AIDP and Databricks both ingest from Kafka (§11). Sinks: in-memory ring and local Parquet by default. No metric is invented; radio KPIs such as RSRP/SINR are not available from UERANSIM.
 
-### 6.4 Existing lab
+### 6.9 Host preparation and checks
 
-Milestone 0 keeps `compose.yaml` working exactly as today. In Milestone 2 the same three-UE topology becomes `scenarios/dev-small.yaml` and is brought up by the orchestrator, after which `compose.yaml` is retired or kept only for MongoDB and shared services.
+`anl4 host check --profile <name>` runs against every host in the profile and refuses to deploy if anything fails:
 
-### 6.5 Host preparation for the large server (`deploy/`)
+- Linux (Ubuntu 24.04 LTS or similar) with Docker Engine (not Docker Desktop for multi-host members), at the pinned version.
+- `sctp` kernel module, `/dev/net/tun`, `net.ipv4.ip_forward=1`.
+- Limits: `fs.inotify.max_user_instances`, `kernel.pid_max`, `nf_conntrack_max`, `net.ipv4.neigh.default.gc_thresh{1,2,3}`, open files.
+- Docker's default bridge and `default-address-pools` don't overlap the profile's pools; no existing route overlaps them.
+- For ipvlan/macvlan: `lab_nic` exists, VLAN sub-interfaces exist (or are created), MTU matches the profile.
+- For overlay: ports 2377/tcp, 7946/tcp+udp, 4789/udp open between hosts.
+- Clock sync (chrony) within 50 ms across hosts; SSH key access from the control host; registry reachable.
 
-Settings that default limits will hit long before RAM runs out:
+`anl4 host prepare --profile <name>` applies the sysctls, modules and VLAN sub-interfaces where the operator allows it.
 
-- Docker `default-address-pools` sized for hundreds of networks (the default pool runs out after ~30 bridge networks).
-- `fs.inotify.max_user_instances`, `kernel.pid_max`, `nf_conntrack_max`, `net.ipv4.neigh.default.gc_thresh{1,2,3}` (ARP tables with thousands of endpoints), open file limits.
-- `sctp` kernel module and `/dev/net/tun` available; `net.ipv4.ip_forward=1`.
-- A cap of ~1,000 endpoints per Linux bridge: one network per C-RAN/cell group, not one flat network.
-- A host-check command (`anl4 host check`) that verifies these before a national rollout.
+Hypervisor checklist:
 
-### 6.6 Capacity: measure, then size
+| Hypervisor | `ipvlan-l2` (default) | `macvlan` |
+| --- | --- | --- |
+| VMware vSphere | Port group with VLAN trunking on NIC 2 (VLAN 4095 or a vDS trunk range); no security changes | Promiscuous, forged transmits and MAC changes = Accept, or MAC learning on vDS 6.7+ |
+| Proxmox | VLAN-aware Linux bridge for NIC 2 | Works without changes |
+| Hyper-V (incl. laptop rehearsal) | `Set-VMNetworkAdapterVlan -Trunk` on NIC 2 | Enable MAC address spoofing |
 
-The scale target is a goal, not a promise. Milestone 5 runs a staged ramp (10 → 25 → 50 → 100 C-RAN sites) and records per-element memory/CPU, AMF/SMF registration rate limits, and probe-round time. Those numbers set the real ceiling and the batch sizes. Known pressure points: AMF/SMF throughput during mass registration (stagger UE start), MongoDB with 10k subscribers (fine, but index on IMSI), and telemetry volume (use aggregation, not per-UE streaming to the browser).
+### 6.10 Test ladder
+
+Each step must pass before the next. Steps 0–2 run on the laptop.
+
+| Step | Where | Profile | Must prove |
+| --- | --- | --- | --- |
+| 0 | Laptop | `laptop` (1 host, bridges), scenario `dev-small` with 6–10 UEs | Managed core + 2 C-RAN pods end to end: NF registration, NG Setup, attach, PDU session, UE HTTP probe; add/remove a gNodeB, UPF and UEs live; a fault opens an incident and recovery is verified; reconcile after Docker restart |
+| 1 | Laptop | `laptop-overlay` (single-node Swarm, overlay forced) | Overlay driver, MTU settings, static IPs on attachable overlay |
+| 2 | Laptop | `laptop-2vm` (two Hyper-V Linux VMs, ipvlan-l2 on a trunked NIC 2) | **Real multi-host:** core pod on VM-A, a C-RAN pod on VM-B; N2, N4 and UDR→MongoDB across hosts; UE HTTP from VM-B; host-loss fault; per-host reconcile |
+| 3 | One on-prem VM | `onprem` with one host | Measured ramp 10 → 25 → 50 → 100 C-RAN; capacity report |
+| 4 | Two or more on-prem VMs | `onprem` with N hosts | C-RAN pods spread across hosts; compare attach and probe times with step 3; national scenario at 10,000 UEs |
+
+Docker Desktop on Windows runs its engine inside its own VM, so it is fine for step 0 but not a real multi-host member; step 2 uses two Linux VMs (about 6 GB RAM each at this size).
+
+### 6.11 Capacity: measure, then size
+
+- Placement needs per-element footprints. Start with estimates and replace them with measurements from steps 0, 3 and 4:
+
+| Element | CPU (est.) | Memory (est.) | Count at national scale |
+| --- | --- | --- | --- |
+| gNodeB | measure | measure | ~1,000 |
+| UE block (100 UEs) + probe fleet | measure | measure | ~100–200 |
+| UPF | measure | measure | 100–200 |
+| Regional core pod (11 NFs) | measure | measure | 5 |
+| MongoDB, Redpanda, console | measure | measure | 1 each |
+
+- That is roughly **1,500 containers** at national scale. The ramp in step 3 decides how many C-RAN pods fit on one VM; step 4 confirms the spread.
+- Known pressure points: AMF/SMF registration rate (pacing), MongoDB with 10,000 subscribers (index on IMSI), probe round time, telemetry volume (aggregate before the browser), ARP/neighbour tables on the core networks.
+
+### 6.12 Migration from the current code
+
+- **Keep:** inventory with revisions, separate deployment-state table, telemetry event schema and sinks, probe fleet, UE blocks, NCI encoding, per-element failure handling, managed-edit guards.
+- **Replace:** the single `docker.from_env()` driver, Compose label lookups, the hard-coded `*-live` ids and core address range, bind-mounted runtime configs, environment-variable fronthaul pools, the `us-dev-small`-only guard, and the 60 gNodeB / 2,000 UE cap.
+- **Retire Compose** once step 0 passes with a managed core. Until then the current laptop expansion keeps working for demos.
+- `deploy/NETWORKING.md`, `deploy/vm.env.example` and the `172.17.0.0/16` reservation are superseded by profiles and `anl4 host check`.
 
 ## 7. Faults and chaos (all real)
 
@@ -252,6 +471,29 @@ The scale target is a goal, not a promise. Milestone 5 runs a staged ramp (10 �
 | Transport degradation | Link | `tc netem` delay/loss | probes slow or lossy |
 | Transport congestion | Link | `tc tbf` rate limit | throughput collapse, latency up |
 
+**Additional faults** (each real, each with a reset path; added to the catalog with target selection by element, site, C-RAN, region or random):
+
+| Fault | Target | Real mechanism | Expected symptom |
+| --- | --- | --- | --- |
+| N2 / SCTP association loss | gNodeB ↔ AMF | `iptables` drop SCTP 38412 on the gNodeB | NG Setup lost, UEs on that gNodeB deregister |
+| N4 / PFCP loss | SMF ↔ UPF | `iptables` drop UDP 8805 | PFCP heartbeat fails; new sessions on that UPF fail |
+| N3 / GTP-U blackhole | gNodeB ↔ UPF | `iptables` drop UDP 2152 | registered with session, no user traffic |
+| N3 MTU mismatch | Link | lower MTU on the N3 interface | small probes pass, large transfers fail |
+| NRF down | NRF | stop container | NF discovery fails; new registrations/sessions fail after cache expiry |
+| UDR / database outage | UDR or MongoDB | stop container or block the DB port | authentication fails for new registrations |
+| AUSF down | AUSF | stop container | new registrations fail authentication |
+| PCF down | PCF | stop container | session establishment fails or degrades |
+| Subscriber deprovisioned | Subscriber(s) | delete records in MongoDB | those UEs fail registration on reattach |
+| Wrong subscriber key | Subscriber(s) | change K/OPc in MongoDB | authentication failure (MAC failure) |
+| TAC not served | gNodeB | re-render with a TAC missing from the AMF TAI list | gNodeB NG Setup rejected or UEs rejected |
+| UE pool exhaustion | UPF | shrink the UPF/SMF session pool | new sessions rejected, existing ones fine |
+| UPF CPU starvation | UPF | `docker update --cpus` to a tiny share | latency and loss rise under load |
+| Packet reorder / duplication | Link | `tc netem reorder / duplicate` | probe jitter, retransmissions |
+| Asymmetric return route | N6 router | remove the return route to one UPF's UE pool | uplink works, responses lost |
+| Registration storm | Region | restart many UE blocks at once | AMF load spike, slow or failed registrations |
+
+**Fault scenarios.** A scenario is a saved composition, not a single fault: one or more faults, target selection (fixed or random within a scope), timing (at once, staggered, Poisson), duration or auto-clear, expected outcome, and the scoring rules. Scenarios are YAML files in `scenarios/faults/` and are created, edited, saved and loaded from the UI (§12.4). Ship a library of at least 20, grouped as: RAN, transport, user plane, core control plane, subscriber data, capacity/load, multi-fault and cascading (e.g. SRLG fibre cut plus a UPF failure in the same metro), slow-burn (§13.4) and security/adversarial (§13.7). Storylines (§12.3) reference scenarios by id.
+
 §13 adds slow-burn faults (§13.4), `adversarial_text` injection (§13.7) and slice faults (§13.13).
 
 **Chaos scheduler:** seeded RNG, Poisson arrivals (`mean_interval_s`), per-fault weights, `max_concurrent`, blast-radius cap (max UEs affected), protected entities, optional auto-clear after a TTL, and "storm" mode (correlated burst). Manual injection from the map: right-click an element → applicable faults. Faults are applied by the orchestrator, never by the harness.
@@ -259,6 +501,8 @@ The scale target is a goal, not a promise. Milestone 5 runs a staged ramp (10 �
 **Answer-key ledger:** every injection records `{fault_id, type, target, injected_at, cleared_at, mechanism, expected_symptoms}`. It is hidden from tools and harnesses and used only for scoring.
 
 **Reset:** the reconciler restores desired state (restart stopped containers, reconnect networks, clear `tc`/`iptables`, restore routes), which generalizes today's `reset_lab()`.
+
+Host-level fault (multi-host profiles): **host isolation** — the node agent blocks a host's lab VLANs (or the operator powers off a VM), so every pod on it disappears at once, like a site power loss.
 
 ## 8. Assurance core (generalized `console.monitor`)
 
@@ -592,7 +836,7 @@ collectors ─► telemetry bus ─► sink(s) ─► lakehouse bronze ─► si
 
 ### 11.3 Dell AI Data Platform adapter
 
-Dell AIDP pairs Dell storage (PowerScale, ObjectScale S3) with data engines (Dell Data Lakehouse with a Trino/Starburst-based SQL engine and Iceberg tables, Spark processing, and a search engine). It can run on-premises next to the 512 GB lab server, which keeps telemetry on-site.
+Dell AIDP pairs Dell storage (PowerScale, ObjectScale S3) with data engines (Dell Data Lakehouse with a Trino/Starburst-based SQL engine and Iceberg tables, Spark processing, and a search engine). It can run on-premises next to the on-prem lab VMs, which keeps telemetry on-site.
 
 - Ingest: Kafka topic → Spark Structured Streaming (or Kafka Connect Iceberg sink) writing Iceberg tables on ObjectScale/PowerScale S3; fallback is Parquet batches dropped into an S3 bucket and registered in the catalog.
 - Prepare: the same bronze/silver/gold transforms as Databricks, as Spark jobs or Trino SQL (`CREATE TABLE AS` / materialized views) on Iceberg.
@@ -606,33 +850,166 @@ Dell AIDP pairs Dell storage (PowerScale, ObjectScale S3) with data engines (Del
 - L4 verification always uses **live** checks, never lakehouse data, so ingest lag can't confirm a recovery that hasn't happened.
 - Credentials stay in the platform; harnesses never receive them.
 
-## 12. Web console
+## 12. User interfaces: map, operator console, expo show app
 
-### 12.1 US map view
+Two apps share one map engine, theme and API client:
 
-- **Stack:** MapLibre GL JS + deck.gl, vendored locally (no CDN). Base layer: US states/counties from `us-atlas` TopoJSON (public-domain Census boundaries) so it works offline; an optional tile URL in settings.
-- **Layers:** core sites, C-RAN hubs (sized by UE count, coloured by health), cell sites, UEs (heatmap at national zoom → points at metro zoom), links (fronthaul/backhaul lines, N3/N6 arcs to UPFs), faults (pulsing red), incident scopes.
-- **Animation:** deck.gl `TripsLayer` carries packets along UE → gNB → UPF → N6 → edge, colour-coded as today (blue control, green user plane, red fault). Agent evidence pulses fly from inspected entities to an agent dock, driven by `tool_call` events (today's `expoMap.signal()`, geolocated). At L4, automatic actions get a distinct marker so operators can see what the system changed.
-- **Level of detail:** national (per-C-RAN aggregates) → metro (cell sites, links) → neighbourhood (UEs). Only data in the visible area is streamed.
-- **Drill-down:** select a UE or incident → side panel shows the existing logical topology (`topology.js`) for that UE's actual path, with the same inspector values.
+- **Operator console** (`/`) — runs the lab: inventory and orders, deployment, incidents, approvals, autonomy, chaos, harnesses, data platform, TM Forum evidence, audit, and a partner portal.
+- **Expo show app** (`/show`) — a presentation surface for the wall display, driven from a **director** page (`/show/director`) on a tablet. The audience never sees operator controls.
 
-### 12.2 Inventory editing
+**Tech:** React + TypeScript + Vite, built to static files served by FastAPI, fully offline. The current plain-JS console grows to about 15 areas, roles, a partner portal and two apps sharing a map, which is past what plain JS stays maintainable for. Shared packages: `map` (MapLibre + deck.gl layers and animation), `theme` (colour legend, typography, dark/light), `api` (REST + WebSocket client, generated from the platform's OpenAPI). The existing logical topology view (`topology.js`) and its animations are ported, not discarded.
 
-- Toolbar: *Add gNodeB / UPF / SMF / AMF / cell site / C-RAN / edge app / N UEs*; click the map or type lat/lon; drag to move; forms validate against the data model.
-- Bulk: "Add 500 UEs at this site", "Deploy a UPF at every C-RAN", "Switch region to a shared regional UPF".
-- Each element shows its deployment progress (rendering → starting → ready / failed with reason).
-- Scenario load/save (YAML) and the national generator dialog. The UI shows the host profile's limits and warns before a change exceeds them.
+**One colour legend everywhere:**
 
-### 12.3 Autonomy controls
+| Colour | Meaning |
+| --- | --- |
+| Arena green (brand accent) | Healthy state, primary actions, active navigation |
+| Blue | Control plane (N2, N4, SBI) |
+| Teal | User plane (N3, N6, UE traffic) |
+| Red | Fault, failure, violated intent |
+| Amber | Agent activity (evidence pulses, tool calls) |
+| Purple | L4 automatic action |
 
-- Per-scenario level selector (L3 / L4), default L3, with the TM Forum table shown for reference.
-- Clear banner showing the current level; **kill switch** to return everything to L3.
-- At L3: approvals queue (today's approve/decline flow, for many incidents).
-- At L4: live audit stream of automatic actions with policy and guard results, plus escalations waiting for the operator.
+Exact values are in §12.0.
 
-### 12.4 Other panels and streaming
+**Streaming:** a WebSocket sends a snapshot, then deltas at ≤ 2 Hz, scoped to the client's viewport and zoom level. National aggregates are computed on the server. This replaces 2 s polling.
 
-Chaos control (rate, weights, seed, start/stop, storm), incident list with per-incident timeline, harness picker + generated settings, evaluation scoreboard. Replace 2 s polling with a WebSocket: snapshot, then deltas at ≤ 2 Hz with viewport subscription.
+### 12.0 Product identity, theme and live rendering
+
+**Name:** the product is **AutoNet Arena**. Every page title, header, login screen, show app, document and API description uses it. "ANL4" remains only as the internal Python package name (`anl4`) until a rename is scheduled; it must not appear in the UI. Labels for autonomy levels read "AN Level 3" / "AN Level 4" (or L3 / L4).
+
+**Theme:** one theme for both apps, dark by default (a light variant for the console is optional and uses the same tokens). The accent is a vivid green in the NVIDIA-green family, defined as AutoNet Arena's own token. Do not use NVIDIA's name, logo or other brand assets, and do not imply affiliation; the colour alone is fine.
+
+| Token | Value (starting point) | Use |
+| --- | --- | --- |
+| `--arena-green` | `#76B900` | Brand accent: primary buttons, active navigation, focus rings, healthy state, logo mark |
+| `--arena-green-bright` | `#9BE22D` | Hover, glows, highlights on the wall display |
+| `--bg-0` / `--bg-1` / `--bg-2` | `#0B0D0B` / `#121512` / `#1A1E1A` | Page, panel, raised card |
+| `--text-1` / `--text-2` | `#E8EDE6` / `#9AA59A` | Primary and secondary text |
+| `--plane-control` | `#4FA3FF` | Control plane (N2, N4, SBI) |
+| `--plane-user` | `#2DD4BF` | User plane (N3, N6, UE traffic); teal so it doesn't compete with the brand green |
+| `--fault` | `#FF4D4F` | Fault, failure, violated intent |
+| `--agent` | `#FFB020` | Agent activity |
+| `--auto` | `#B57BFF` | L4 automatic action |
+
+Check every text/background pair against WCAG AA contrast; status is never shown by colour alone (icon or label as well). The colour legend in §12 above uses these tokens.
+
+**Everything is rendered from data, nothing is hard-coded:**
+
+- No fixed DOM nodes for UEs, gNodeBs, UPFs or links. Every view (map, topology, lists, counters, animation) is built from the inventory plus live telemetry and re-renders when either changes.
+- **All UEs are shown, at any count.** Lists are virtualised (10,000 rows scroll smoothly) with search, filter (state, gNodeB, C-RAN, UPF, region, host) and sort. On the map, UEs are dots at site zoom, density at metro zoom, counts per C-RAN at national zoom. A UE grid view shows every UE as a small tile coloured by state (registered, session up, probe OK/failed), grouped by gNodeB.
+- **The animation updates itself.** A new gNodeB or UE block appears on the map and in the topology as soon as its order is placed (as "pending"), animates to "ready" when readiness passes, and starts carrying flows once probes succeed; removed elements fade out. Flows, fault effects and agent pulses come from WebSocket events; no page reload, no manual refresh.
+- The logical topology view lays itself out from the graph (gNodeBs in parallel, each with its own N2 and N3; several UPFs per C-RAN), not from a fixed drawing.
+
+### 12.1 US map
+
+| Topic | Design |
+| --- | --- |
+| Stack | MapLibre GL JS + deck.gl, vendored locally (no CDN at the venue) |
+| Basemap | Self-hosted **PMTiles** vector extract of the US (one file, offline, street detail to city level). Dark style for the show app, light style for the console. `us-atlas` state outlines (public-domain Census boundaries) as the minimal fallback |
+| Placement | Click to place, drag to move, or type lat/lon. Optional postal address via TMF673; no online geocoder by default. Coordinates live in the inventory and are exposed through TMF674/675 |
+| UE positions | Placed around their serving gNodeB within the cell radius and labelled as illustrative; UERANSIM has no real positions |
+
+Levels of detail:
+
+| Zoom | Shows |
+| --- | --- |
+| National | Regional cores as glowing towers; C-RAN hubs as 3D columns (height = registered UEs, colour = health); backhaul as arcs |
+| Metro | Cell sites with sector wedges, fronthaul lines, UPFs, N3/N6 paths, the edge app |
+| Site | gNodeB detail, UE dots with attach state, the live packet path; click-through to the logical topology view for that UE's actual path |
+
+Live layers and animation:
+
+- **Packet flows** (deck.gl `TripsLayer`) sampled from real probe results and traffic rates, never decorative: UE → gNodeB → UPF → N6 → edge, coloured by the legend.
+- **Fault shockwave** rings at the faulty element; the incident scope is shaded.
+- **Agent evidence pulses** fly from each inspected element to the harness's dock, driven by `tool_call` events. L4 actions get a purple marker.
+- **Host layer:** colours every element by the host it runs on, which makes the multi-host deployment (§6) visible.
+- **Intent compliance layer** (§13.1): green / amber / red per intent scope.
+- **Deployment progress:** elements appear as rendering → starting → ready, or failed with the reason.
+
+Performance target: 60 fps with about 1,500 elements, 10,000 UE dots and live flows on the expo machine. Use binary attribute buffers, viewport-scoped deltas and server-side aggregation.
+
+### 12.2 Operator console
+
+| Area | Contents | Roles |
+| --- | --- | --- |
+| Map | §12.1, plus the editing toolbar (add gNodeB / UPF / SMF / AMF / cell site / C-RAN / edge app / N UEs) and bulk actions ("add 500 UEs at this site", "a UPF at every C-RAN", "switch region to shared regional UPF") | all |
+| Topology | Logical path view per UE or incident, with the existing inspector values | all |
+| Lab profiles | Build, save, version, load, import/export and apply lab profiles (§12.4) | operator, admin |
+| Inventory and orders | Entities, TMF634 catalog, TMF652 orders with live state; national generator. Every edit is placed as an order (§13.2) | operator |
+| Deployment | Active profile, hosts and their load, pods, rollout progress, failures; warns before an order exceeds host budgets | operator |
+| Incidents and approvals | Incident timelines, evidence and findings; **held orders waiting for approval**; two-person rule (§13.9) | operator, approver |
+| Autonomy | L3 / L4 per scope (default L3) with the TM Forum level table; guardrail status; **kill switch** back to L3; live L4 audit stream; escalations; intents | approver, admin |
+| Chaos and scenarios | Fault catalog, fault scenario library (create, edit, save, load), rate, weights, seed, start/stop, storms | admin |
+| Harnesses | Registry, generated settings forms, conformance results, A/B replay, arena rounds, scoreboard | admin |
+| Data platform | Sink status (local, Dell AIDP, Databricks), freshness, row counts, lineage from network to gold tables to agent evidence | operator |
+| TM Forum | CTK results per API, ODA component manifests, autonomy self-assessment (§13.3), API explorer | all |
+| Audit | Every change, approval and automatic action, by named user | admin |
+| **Partner portal** | Register a harness, get credentials, run the conformance kit against recorded fixtures, see only their own runs, traces and scores | partner |
+
+### 12.3 Expo show app
+
+Scenes:
+
+| Scene | What the audience sees |
+| --- | --- |
+| **Attract loop** | Slow national flyover, live counters (sites, gNodeBs, UEs registered, active sessions), occasional scripted faults that heal; runs unattended |
+| **Live network** | The real lab at national zoom with flow animation; the host layer shows it running across VMs |
+| **Storylines** | Scripted incidents (fibre cut in Dallas, UPF failure in Chicago, slow degradation caught before customers notice, energy saving at night) with camera fly-to, captions, and the TM Forum loop ribbon — Awareness → Analysis → Decision → Execution — lighting up live |
+| **L3 vs L4** | The same fault twice: at L3 the order is held until a human approves on the director tablet; at L4 it runs automatically with guardrail checks ticking on screen |
+| **Harness race** | Split screen, 2–4 partner harnesses on the same seeded fault against identical C-RAN groups (or sequential runs from the same recorded state). Each lane shows evidence pulses, tool calls, time to diagnosis, correct root cause and time to repair, ending with a scored result |
+| **Data story** | Telemetry flowing from the network into Dell AIDP and back as agent evidence, with live row counts and freshness |
+| **Leaderboard** | Rankings across the day's rounds; scoring rules published to partners in advance |
+
+**Storyline engine.** Storylines are YAML files (`show/storylines/*.yaml`) of steps:
+
+| Step | Does |
+| --- | --- |
+| `scene` | Switch scene |
+| `camera` | Fly to a place or entity, with zoom, pitch and bearing |
+| `caption` | Show a caption or narration text |
+| `inject` | Inject a seeded fault through the chaos API |
+| `wait_for` | Wait for a condition: incident opened, problem diagnosed, order held or completed, intent compliant |
+| `pause_for_presenter` | Wait for the director tablet |
+| `set_level` | Switch a scope between L3 and L4 |
+
+Storylines run against the live lab by default and are triggered from the director tablet, a keyboard or a presenter clicker.
+
+**Venue resilience:**
+
+- Everything runs offline: map tiles, local models, images from the local registry.
+- The telemetry event stream is recorded. Any storyline can play back from a recording through the same renderer, and a **replay** button on the director tablet switches over without a visible change if the live lab misbehaves.
+- A hot standby machine mirrors the stream.
+- The performance budget (4K, 60 fps) is tested on the actual display hardware before the event.
+
+**Look:** dark theme, large type, no small controls, the shared colour legend. Partner logos appear only with written permission; no real operator branding.
+
+### 12.4 Lab profiles in the UI (build, save, load, apply)
+
+A **lab profile** is what a user saves and loads in the UI. It bundles:
+
+| Part | Is | Stored as |
+| --- | --- | --- |
+| Network design | The scenario (§6.2): regions, core sites, C-RAN sites and UPF mode, cell sites, gNodeBs, UE blocks, DNNs, coordinates | Scenario YAML |
+| Deployment target | The deployment profile (§6.2): hosts, network driver, pools, rollout pacing | Profile YAML |
+| Fault scenarios | Which fault scenarios and chaos settings are enabled (§7) | List of scenario ids + chaos settings |
+| Autonomy and harness | Default level per scope, active harness | Settings |
+
+**Builder (operator and admin roles):**
+
+- Start from a template (`dev-small`, `metro-10`, `regional-25`, `national-100`, or blank), or from the running network.
+- Add elements in bulk: "add N gNodeBs to this C-RAN", "add N UEs to each gNodeB in this C-RAN", "add a UPF to every C-RAN", "add C-RAN sites at the top N metros", or place one by clicking the map / typing lat/lon. Edit counts in a table (per C-RAN: cell sites, gNodeBs, UEs per gNodeB, UPFs).
+- Live summary while editing: totals (sites, gNodeBs, UPFs, UEs, containers), estimated CPU/memory per host from the footprint table, and validation errors (address space, budgets, IDs) before anything is saved.
+- Choose a deployment target from saved targets (laptop, laptop-2vm, onprem…) or edit one: add a host, set its Docker endpoint, roles and NIC; run host checks from the UI.
+
+**Save and load:**
+
+- **Save / Save as / Duplicate / Delete / Rename**, stored server-side with **versions** (every save is a new version with author, time and comment). Compare two versions (diff of elements and settings). Restore an earlier version.
+- **Import / export** as a single YAML bundle (network design + target + fault scenarios + settings), so a profile built on the laptop can be exported and loaded on the on-prem console unchanged.
+- **Load = plan first.** Loading a profile onto a running lab shows the reconcile plan (what will be created, replaced, removed, per host) and requires confirmation; applying places TMF652 orders and shows progress on the map. Loading never silently replaces a running network.
+- Changes made live on the map (adding a gNodeB, removing UEs) can be saved back into the active profile as a new version, or discarded.
+
+Laptop and server run the same profile format; only the deployment target part differs, which is the point of goal 1.
 
 ## 13. Additional capabilities
 
@@ -655,24 +1032,52 @@ L4 is defined around intent, so intents become first-class objects instead of fi
   - Conflicting intents (e.g. an energy-saving intent vs. a capacity intent on the same cells) are escalated to an operator, never resolved silently at L4.
 - **Console:** intent editor, intent compliance as a map layer, intent reports on each incident. Harnesses read intents with `get_intent(scope)`.
 
-### 13.2 TM Forum Open APIs at the boundary
+### 13.2 TM Forum compliance and Open APIs
 
-A facade package (`anl4/tmf/`) maps the internal model onto standard APIs, so existing OSS tools and outside harnesses can connect without learning a custom API.
+The TM Forum layer (`anl4/tmf/`) is the platform's **main external interface**: outside OSS tools and partner harnesses see the network, receive alarms and problems, place orders and subscribe to events through standard APIs. It maps onto the internal inventory and stores; there is no second data store.
 
-| API | Maps to |
-| --- | --- |
-| TMF639 Resource Inventory | Inventory entities as resources, with relationships |
-| TMF674 Geographic Site | Core, C-RAN and cell sites with coordinates |
-| TMF642 Alarm Management | Detector symptoms and NF events as alarms (acknowledge, clear) |
-| TMF656 Service Problem Management | Incidents, with impact and root-cause finding |
-| TMF628 Performance Management | NF and probe metrics |
-| TMF621 Trouble Ticket | Customer tickets (§13.12) |
-| TMF921 Intent Management | Intents and intent reports (§13.1) |
-| TMF688 Event Management | Hub/listener notifications for all of the above |
+**What "fully compliant" means**, each with evidence shown in the console's TM Forum area:
 
-- Mostly read-only. The only writes are alarm acknowledge/clear, intent create/update, and ticket updates — all role-checked (§13.9).
-- Fault injection, inventory edits and action execution stay on the platform's own API. They are not exposed through TMF writes.
-- The MCP tool gateway stays the primary surface for harnesses; TMF APIs are for OSS integration and for harnesses that already speak TMF.
+| Pillar | Meaning | Evidence |
+| --- | --- | --- |
+| Open APIs | Every exposed API follows the TMF630 REST design guidelines and passes its TM Forum Conformance Test Kit (CTK) at a pinned version | CTK report per API, run in CI; aim for TM Forum Open API conformance certification of the set |
+| ODA | The platform is described as ODA Components, each with a manifest of the APIs it exposes and depends on | Component manifests; deployment on the ODA Canvas later, if Kubernetes is adopted |
+| Autonomous Networks | Levels L0–L5, loop stages and intents follow the AN framework (IG1218 series) and the TM Forum intent ontology | Self-assessment report: configured vs demonstrated level per scenario (§13.3) |
+
+**API set, in three tiers:**
+
+| Tier | API | Maps to |
+| --- | --- | --- |
+| **1 · Expo must-have** | TMF639 Resource Inventory | Inventory entities as resources, with relationships, characteristics and place |
+| | TMF634 Resource Catalog | Resource specifications, named after 3GPP NR NRM classes (TS 28.541): `GNBDUFunction`, `GNBCUCPFunction`, `NRCellDU`, `AMFFunction`, `SMFFunction`, `UPFFunction`, plus UE block, edge app, link |
+| | TMF674 Geographic Site, TMF673 Geographic Address, TMF675 Geographic Location | Core, C-RAN and cell sites with coordinates (the map's source) |
+| | TMF642 Alarm Management | Detector symptoms and NF events as alarms (acknowledge, clear) |
+| | TMF656 Service Problem Management | Incidents, with impact, linked alarms and root-cause finding |
+| | TMF652 Resource Ordering | Adding, changing and removing elements; harness repair proposals and their approval |
+| | TMF688 Event Management | Hub/listener notifications for every API above |
+| **2 · Full service view** | TMF638 Service Inventory, TMF633 Service Catalog | The edge service and slices as services built on resources; impact analysis |
+| | TMF641 Service Ordering | Service-level orders (e.g. "edge service in region South") decomposed into resource orders |
+| | TMF921 Intent Management | Intents and intent reports (§13.1) |
+| | TMF628 Performance Management, TMF649 Performance Thresholding, TMF657 Service Quality Management | NF and probe KPIs, thresholds, service quality |
+| **3 · Operations** | TMF621 Trouble Ticket | Customer tickets (§13.12) |
+| | TMF632 Party, TMF669 Party Role, TMF672 User Roles and Permissions | Partner companies, operators and approvers (§13.9) |
+| | TMF702 Resource Activation and Configuration | Candidate for executing approved actions (see open checks) |
+
+**Writes go through TMF orders:**
+
+- **Adding a gNodeB, UPF, SMF, cell site, C-RAN or UE block** is a TMF652 order. Each order item references a TMF634 specification, characteristics (e.g. `gnb_id`, `ue_count`, `upf_mode`) and a TMF674 place. The console's editing tools and bulk actions place orders too, so there is one write path.
+- **Order state follows the real deployment:** `acknowledged` → `inProgress` (rendering, starting, readiness) → `completed`, or `failed` / `partial` with the reason per item. State changes are published through TMF688.
+- **Harness repair proposals** become TMF652 modify orders linked to the TMF656 problem. At **L3** the order is `held` until a named approver releases it; at **L4** it goes to `inProgress` after the guardrails pass (§9.3). Either way, the approval and its outcome are visible to any OSS through the standard API.
+- **Fault injection stays on the platform's admin API.** It is test equipment, not network management, and is never exposed through TMF.
+
+**Harness surfaces.** Partners choose MCP tools (agent frameworks), TMF APIs (OSS-style AIOps products), or both. Both reach the same evidence and the same proposal path; the conformance kit (§10.5.7) tests both.
+
+**Build approach:**
+
+- Generate Pydantic models from TM Forum's published OpenAPI specifications at the pinned versions; never hand-write TMF schemas.
+- Implement TMF630 behaviour once and reuse it: field selection, filtering, pagination, `@type`/`@baseType`/`@schemaLocation` polymorphism, hub/listener registration.
+- Every TMF resource is a view over the internal model; the internal model can carry more than TMF exposes.
+- CTK runs are part of CI from the first API onward.
 
 ### 13.3 Autonomy level self-assessment
 
@@ -791,39 +1196,60 @@ Show L4 doing more than repairs. Both run through the same harness contract as `
 
 ## 14. Milestones
 
-All milestones are built and tested at `dev-small` scale in this repo. Milestone 5 is the only one that needs the large server.
+All milestones are built and tested with `dev-small` on the laptop (test ladder steps 0–2, §6.10). Milestone 8 is the only one that needs the on-prem VMs.
 
 | # | Milestone | Work | Exit test (dev-small unless noted) |
 | --- | --- | --- | --- |
-| 0 | **Restructure, no behaviour change** | Package layout; `labctl` → network domain, `diagnose` + `model_config` → `harness/adapters/deepagents`; contract v0 + runner; fault catalog served from the backend. | Today's four scenarios run identically from console and CLI; the adapter imports only the contract. |
-| 1 | **Data model + inventory API** | Entities, IP address plan, inventory store with revisions, `/api/inventory` CRUD, scenario loader/generator (US metro list). | `server-national.yaml` generates 100 C-RAN / ~1k gNB / 10k UE inventory and address plan without deploying; YAML round-trips. |
-| 2 | **Orchestrator + dynamic elements** | Reconciler with Docker SDK, config templates, rollout waves, readiness checks, probe fleet, collectors; today's lab as `dev-small.yaml`. | Add a gNodeB and 20 UEs from the API → they register and pass probes; remove them cleanly; reconcile after a host restart. |
-| 3 | **Faults, chaos, assurance, L3/L4** | Real injectors, chaos scheduler, answer key, detector, correlator, multi-incident store, executor, autonomy policy with L4 guardrails, kill switch, audit, evaluation. | Two concurrent faults open two incidents; at L3 nothing changes without approval; at L4 a certified action runs automatically, verifies, and a forced verification failure rolls back and escalates. |
-| 4 | **Pluggable harness** | Tool gateway (MCP + HTTP), contract v1, runner concurrency, `deepagents`, `rules`, `remote` adapters, push/pull endpoints, harness registration, schema-driven settings, conformance kit (§10.5.7), picker, A/B replay. | Swap harness in the UI without restart; `deepagents` and `rules` pass the conformance kit; a remote harness written outside the repo registers, passes the kit and completes an investigation; scoreboard compares two harnesses on one seed. |
-| 5 | **Server scale-out** (512 GB host) | `deploy/` host prep and `anl4 host check`, staged ramp 10 → 25 → 50 → 100 C-RAN, tuning of batch sizes, registration pacing and collectors. | Recorded capacity report; target ~10k UEs registered and probed; chaos run of 1 hour with stable memory. |
-| 6 | **US map + editing** | MapLibre/deck.gl map, levels of detail, animation, drill-down, placement/editing, deployment progress, autonomy controls, WebSocket deltas. | Click to add a gNodeB and see it come up and attach UEs; smooth rendering at the server's full inventory. |
-| 7 | **Optional aggregation** | Redpanda profile, Databricks sink + pipeline + gold tables, Dell AIDP sink (Iceberg on S3) + transforms, `lakehouse` evidence source. | With aggregation on, the same harness diagnoses the same seeded run from gold tables; with it off, nothing changes. |
-| 8 | **Access and operations** | Login and roles with the two-person rule (§13.9), Slack/Teams/ServiceNow approvals and change records (§13.10), maintenance windows (§13.11). | Every approval and level change carries a named user; an approval from Slack applies after fresh checks; faults inside a maintenance window open no incident and block L4. |
-| 9 | **TM Forum layer** | Intents with feasibility and reports (§13.1), TMF Open API facades (§13.2), self-assessment report (§13.3), slow-burn faults and predicted incidents (§13.4). | An intent drives L4 verification; an OSS client reads alarms and service problems through TMF642/656; the report shows configured vs demonstrated level per scenario; a slow loss ramp is fixed before any probe fails. |
-| 10 | **Agent extensions** | `multidomain` harness (§13.5), runbooks, incident memory and post-incident reports (§13.6), prompt-injection faults and kit checks (§13.7), OpenTelemetry tracing and cost (§13.8). | Multi-domain vs single agent compared on one seed; injection suite runs in CI; a trace shows every model and tool call for a remote harness. |
-| 11 | **Service realism and use cases** | Customer complaints and care view (§13.12), slicing (§13.13), energy saving and UPF load balancing (§13.14). | Scoreboard shows whether detection beat the first complaint; a slice fault affects only that slice; energy saving sleeps a gNodeB at low load and wakes it when the intent is at risk. |
+| 0 | **Restructure, no behaviour change** ✅ | Package layout; `labctl` → network domain, `diagnose` + `model_config` → `harness/adapters/deepagents`; contract v0 + runner; fault catalog served from the backend. | Today's four scenarios run identically from console and CLI; the adapter imports only the contract. |
+| 1 | **Data model + inventory API** ✅ | Entities, IP address plan, inventory store with revisions, `/api/inventory` CRUD, scenario loader/generator (US metro list). | `national.yaml` generates 100 C-RAN / ~1k gNB / 10k UE inventory and address plan without deploying; YAML round-trips. |
+| 2 | **Multi-host orchestrator + managed core** 🚧 partial, single-host | Deployment profiles, `Host` entity and placement, per-host reconciler, network drivers (bridge, `ipvlan-l2`, overlay), fully managed core (Compose retired), `anl4-lab` image and config copy-in, local registry, node agent, parallel paced rollout, `anl4 host check/prepare`. | Test ladder steps 0–2 (§6.10): `laptop` passes end to end with 6–10 UEs, 2 UPFs, 3 gNodeBs and live add/remove; `laptop-overlay` passes; `laptop-2vm` runs core and a C-RAN pod on different VMs with UE HTTP probes and a host-loss fault. |
+| 3 | **TM Forum tier 1** | `anl4/tmf/` with models generated from TM Forum OpenAPI specs; TMF630 behaviour; TMF639, 634 (NRM-named specifications), 674/673/675, 642, 656, 652 (incl. `held` for L3 approval), 688 hub/listener; console edits switched to TMF652 orders; CTK in CI. | An external client adds a gNodeB and a UE block through TMF652 and watches the order reach `completed` via TMF688; alarms and problems readable through TMF642/656; CTK passes for every tier-1 API at the pinned versions. |
+| 4 | **Faults, chaos, assurance, L3/L4** 🚧 partial | Real injectors, chaos scheduler, answer key, detector, correlator, multi-incident store, executor, autonomy policy with L4 guardrails, kill switch, audit, evaluation. | Two concurrent faults open two incidents; at L3 nothing changes without approval; at L4 a certified action runs automatically, verifies, and a forced verification failure rolls back and escalates. |
+| 5 | **Pluggable harness + partner portal** | Tool gateway (MCP + HTTP), contract v1, runner concurrency, `deepagents`, `rules`, `remote` adapters, push/pull endpoints, harness registration, schema-driven settings, conformance kit (§10.5.7), picker, A/B replay; partner portal (§12.2) with registration, credentials and own-runs-only view; harnesses may use MCP, TMF APIs or both. | Swap harness in the UI without restart; `deepagents` and `rules` pass the conformance kit; a remote harness written outside the repo registers, passes the kit and completes an investigation; scoreboard compares two harnesses on one seed; a partner registers through the portal, passes the kit against recorded fixtures and sees only their own runs. |
+| 6 | **React console + US map** | React/TypeScript/Vite workspace; shared map, theme and API packages; PMTiles basemap; map layers, levels of detail, animation, host layer, drill-down; operator console areas (§12.2); WebSocket deltas; port of the topology view. | Click to add a gNodeB → TMF652 order → it comes up and attaches UEs on the map; every console area works with roles; 60 fps at national inventory size on target hardware. |
+| 7 | **Expo show app** | `/show` and `/show/director`; scenes (§12.3); storyline engine and the first four storylines; harness race; L3 vs L4 scene; recording and seamless replay; offline packaging; hot standby. | Each storyline runs end to end on the live lab and from a recording with no visible difference; the director's replay switch works mid-scene; 4K/60 fps on the actual display hardware; attract loop runs unattended for 8 hours. |
+| 8 | **On-prem scale-out** (one, then several VMs) | VLAN trunk and address block from the infrastructure team, `anl4 host prepare/check` on each VM, ramp 10 → 25 → 50 → 100 C-RAN on one VM, then spread across N VMs; tune batch sizes, pacing and collectors; replace footprint estimates with measurements. | Test ladder steps 3–4: capacity report per step; national scenario at ~10k UEs registered and probed across at least two VMs; 1-hour chaos run with stable memory; a host-isolation fault detected and recovered. |
+| 9 | **Data platform** (Dell AIDP reference, Databricks) | Redpanda profile, Databricks sink + pipeline + gold tables, Dell AIDP sink (Iceberg on S3) + transforms, `lakehouse` evidence source; data story scene and data platform area wired to real sink status. | With aggregation on, the same harness diagnoses the same seeded run from gold tables; with it off, nothing changes; the data story scene shows live Dell AIDP row counts and freshness. |
+| 10 | **Access and operations** | Login and roles with the two-person rule (§13.9), Slack/Teams/ServiceNow approvals and change records (§13.10), maintenance windows (§13.11). | Every approval and level change carries a named user; an approval from Slack applies after fresh checks; faults inside a maintenance window open no incident and block L4. |
+| 11 | **TM Forum tiers 2–3 + intents** | Intents with feasibility and reports (§13.1), TMF638/633/641, TMF921, TMF628/649/657, TMF621, TMF632/669/672, TMF702 if adopted; ODA component manifests; self-assessment report (§13.3); slow-burn faults and predicted incidents (§13.4). | An intent drives L4 verification; a service order decomposes into resource orders; CTK passes for every exposed API; the report shows configured vs demonstrated level per scenario; a slow loss ramp is fixed before any probe fails. |
+| 12 | **Agent extensions** | `multidomain` harness (§13.5), runbooks, incident memory and post-incident reports (§13.6), prompt-injection faults and kit checks (§13.7), OpenTelemetry tracing and cost (§13.8). | Multi-domain vs single agent compared on one seed; injection suite runs in CI; a trace shows every model and tool call for a remote harness. |
+| 13 | **Service realism and use cases** | Customer complaints and care view (§13.12), slicing (§13.13), energy saving and UPF load balancing (§13.14). | Scoreboard shows whether detection beat the first complaint; a slice fault affects only that slice; energy saving sleeps a gNodeB at low load and wakes it when the intent is at risk. |
 
-Order: 0 → 1 → 2 → 3 in sequence. Milestone 4 can start after 0, in parallel with 2–3. The static map (6) can start after 1. **Milestone 8 must finish before the server is shared with anyone**, so it lands before or alongside 5. Milestone 5 needs 2–3 and the server. Milestone 7 only needs the telemetry bus from 2. Milestone 9 needs 3; 10 needs 4; 11 needs 3 and benefits from 9 (intents).
+**Expo critical path:** 2 → 3 → 4 → 5 → 6 → 7, with 8 (scale-out on the on-prem VMs) and 9 (Dell AIDP) joining before the event. Milestone 10 (access and operations) must finish before the server is shared with anyone outside the team, so it lands before partners connect. Milestones 11–13 can follow the expo if time is short.
+
+Order: 0 and 1 are done. Milestone 2 is in progress; the trees below `scenarios/deployments/`, the reconciler and the deployments API are single-host today. Milestone 4 is also in progress: the managed fault scenario runner, answer keys and 22 fault mechanisms exist, and the 15 protocol and capacity mechanisms are individually verified (2026-12-11), while the chaos scheduler, correlator, multi-incident store and L4 guardrails are not built. 2 → 3 → 4 in sequence. Milestone 5 can start after 3, in parallel with 4. Milestone 6 can start after 3 (it needs TMF652 orders for editing). Milestone 7 needs 4–6. Milestone 8 needs 2 and the VMs, ideally after 4. Milestone 9 only needs the telemetry bus from 2. 11 needs 4; 12 needs 5; 13 needs 4 and benefits from 11 (intents).
 
 ## 15. Decisions and open checks
 
 - **TM Forum definitions:** re-check the level table against the latest Autonomous Networks release (IG1218 series) and record the version in the console.
-- **Dell AIDP:** confirm which components are licensed on site (Data Lakehouse/Trino, Spark engine, search engine, ObjectScale vs PowerScale S3) and the supported streaming ingest path, in a short spike before Milestone 7.
+- **Dell AIDP:** confirm which components are licensed on site (Data Lakehouse/Trino, Spark engine, search engine, ObjectScale vs PowerScale S3) and the supported streaming ingest path, in a short spike before Milestone 9.
 - **Databricks:** confirm Zerobus Ingest availability in the target workspace/region; otherwise use Kafka → Structured Streaming.
-- **Server OS:** Linux with SCTP and TUN on the 512 GB host; Docker Engine directly (not Docker Desktop). Kubernetes is a later option if one host isn't enough; the orchestrator's driver interface keeps that open.
+- **Host OS:** Ubuntu 24.04 LTS (or similar) with SCTP and TUN on every on-prem VM; Docker Engine directly (not Docker Desktop). Kubernetes is a later option for many hosts; the driver interfaces keep that open.
+- **Multi-host spike (start of Milestone 2):** confirm on the pinned Docker version (a) one ipvlan/macvlan L2 network per parent interface, hence a VLAN sub-interface per spanning network; (b) static IPs and per-host `ip-range` on ipvlan; (c) static IPs on attachable overlay; (d) that Swarm services still lack device support, which is why plain containers are used; (e) SCTP N2, GTP-U N3 and PFCP N4 across hosts on both drivers.
+- **On-prem request to the infrastructure team:** hypervisor type, about 11 VLAN IDs trunked to a second NIC on every lab VM, one private address block (e.g. `10.64.0.0/10`) not routed elsewhere, VM sizes, and SSH access from the control VM.
+- **Laptop rehearsal VMs:** two Hyper-V Ubuntu VMs, about 3 vCPU / 6 GB each, second NIC trunked (`Set-VMNetworkAdapterVlan -Trunk`).
 - **UERANSIM limits:** confirm multi-UE-per-process behaviour and registration pacing on the pinned image during Milestone 2; record results.
 - **Which actions are certified for L4 first:** recommend `restore_route` (N6) and `restart_nf`/`restart_gnb`; keep DNN provisioning changes L3-only.
-- **Map tiles:** offline TopoJSON by default; decide whether an online street-level basemap is wanted for demos.
+- **Map tiles:** build a US PMTiles extract with a licence that allows offline redistribution at the venue (e.g. OpenStreetMap-based data with attribution); keep `us-atlas` as the fallback.
 - **Harness security:** remote harnesses get a per-incident, read-only, expiring tool token; no Docker or network credentials. `dev-small` stays on loopback; the server uses OIDC login and TLS (§13.9).
-- **TMF API versions:** pick the TMF639/642/656/628/621/674/688/921 versions (v4 vs v5) to implement, and check them with TM Forum's conformance test kits where available.
-- **AN self-assessment:** confirm the current TM Forum AN level evaluation document and its scoring before Milestone 9, and agree the minimum evidence needed to claim L4 per scenario.
+- **TMF API versions and states (spike at the start of Milestone 3):** pick v4 or v5 per API; confirm current API numbers and names against TM Forum's Open API table; confirm TMF652 order and item states (in particular `held` for L3 approval and `partial`); decide whether repairs use TMF652 modify orders or TMF702; confirm CTK availability for each tier-1 API and the certification process.
+- **Expo logistics:** event date (decides how much of tiers 2–3 and Milestones 11–13 is in scope), display hardware (one 4K wall or several screens), venue network (assume none), partner participation terms and logo permissions.
+- **AN self-assessment:** confirm the current TM Forum AN level evaluation document and its scoring before Milestone 11, and agree the minimum evidence needed to claim L4 per scenario.
 - **Identity provider:** Keycloak in the lab vs the corporate IdP on the server; who holds admin and approver roles.
 - **ITSM:** confirm ServiceNow (or another tool) and whether L4 actions may use pre-approved standard changes.
-- **Slicing support:** verify multi-S-NSSAI behaviour on the pinned Open5GS and UERANSIM images during Milestone 11.
+- **Slicing support:** verify multi-S-NSSAI behaviour on the pinned Open5GS and UERANSIM images during Milestone 13.
 - **Energy model:** agree declared power per gNodeB and the coverage-overlap groups; results are labelled as estimates.
 - **Agent trace content:** decide whether prompts and completions may be stored, and for how long.
+
+## 16. Productization (AutoNet Arena)
+
+The framework is being productized. These rules apply to every milestone from now on.
+
+- **Name and branding:** AutoNet Arena in UI, docs, API titles (`/openapi.json`), container image names (`autonet-arena/platform`, `autonet-arena/agent`), and the CLI (`arena` as an alias of `anl4`). No third-party logos or trademarks without written permission.
+- **Configuration through the UI:** everything a user needs to run the product (lab profiles, deployment targets and host checks, fault scenarios, storylines, harness registration and settings, users and roles, autonomy levels, data platform connections) is available in the UI. Files and CLI remain for automation and CI; they use the same formats as UI import/export.
+- **Packaging:** the platform (API, console, show app, orchestrator) ships as one container image plus the node agent image; `docker run` on the control host (or the laptop) brings up the product, with a first-run wizard: create admin, choose or create a deployment target, run host checks, load a template lab profile.
+- **Versioning:** semantic versions for the product, the harness contract (§10.5.6) and the lab profile format. Profiles carry their format version and are migrated forward on load.
+- **Upgrades:** database migrations run automatically on start; a running lab survives a platform upgrade (reconcile re-adopts containers by labels).
+- **Documentation:** user guide (build a profile, run a scenario, approve actions), partner guide (connect a harness: MCP and TMF), administrator guide (hosts, VLANs, roles, OIDC), API reference generated from OpenAPI.
+- **Licences (must be checked before distribution):** Open5GS is AGPL-3.0, UERANSIM is GPL-3.0, MongoDB Community is SSPL. The product must pull these as separate, unmodified images (or publish any modifications), show their licences in an "About / third-party licences" page, and not be sold in a way those licences don't allow. Get a licensing review before any commercial distribution.
+- **Quality bar:** no hard-coded topology, addresses or names anywhere in UI or backend (guard tests in CI); every UI action has an API; every write is audited with a user; all UI text in one place for future localisation.

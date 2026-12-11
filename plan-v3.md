@@ -1,0 +1,558 @@
+# AutoNet Arena — Consolidated Plan, Status and Review
+
+**Status:** working document · 2026-12-11
+**Supersedes:** `plan-v2.md` (design) and `review.md` (review log) as the single source of truth for *status and next work*. The two originals remain in the repo for history; do not edit them further except to append historical review entries.
+**Audience:** the operator/owner, Codex or Claude agents doing the work, and any partner engineer reading the plan for the first time.
+
+How to use this document: §0–§3 tell you where the project is. §4 is the condensed requirements/architecture. §5 is the detailed, sequenced execution plan with acceptance criteria. §6 lists decisions that block work. §7 is the verification evidence.
+
+---
+
+## 0. Executive summary
+
+AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSIM, per-UE HTTP probes and real Docker faults, with an agent harness (Deep Agents today) and an operator console. The v2 plan turns it into a configurable, multi-host, TM Forum-aligned platform and expo demonstration.
+
+**Where we are, verified:**
+
+- Milestones **0 and 1 are complete**. Milestone **2 is roughly half built and single-host**: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist, but placement, `Host` entities, multi-host network drivers and the unified profile-driven orchestrator do not.
+- Milestone **4 is partially built**: a managed fault-scenario runner, answer keys and **35 scenarios over 22 mechanisms** exist. The chaos scheduler, symptom correlator, multi-incident store, executor policy and L4 guardrails do not.
+- Milestone **3 (TM Forum) has not started**; neither have 5–13.
+- **Unit tests: 18 pass, 1 Docker integration test skipped.** The scenarios run against a live managed lab.
+- All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
+
+**Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
+
+**Do next, in order:** (1) finish and record the 15-scenario verification and commit the slice; (2) close the four Phase A must-fixes; (3) finish Milestone 2 end to end (profiles → placement → drivers → reconciler → managed core → change service → node agent → laptop/overlay/2VM acceptance); (4) then pick TM Forum tier 1 versus assurance as the next value slice — see §5.9.
+
+---
+
+## 1. Assessment of `plan-v2.md`
+
+### 1.1 What the plan does well
+
+1. **The agent seam is right.** The harness contract, the read-only tool gateway, "the harness can only propose", and "the answer key never leaves the platform" are the correct architecture. It is the one decision that survives every later milestone.
+2. **Real elements at every size.** No simulators, one code path, scenario (what) separated from deployment profile (where). The §6 redesign is now concrete: hosts, pods, placement, drivers, staged reconcile, readiness per layer, node agent.
+3. **The data model is rich and useful.** Entities cover regions → core/C-RAN/cell sites → gNodeBs/cells/NFs/UPFs/data networks/edge/links/subscribers/UEs/blocks, with a deterministic address plan. It maps cleanly onto TM Forum resource models later.
+4. **Faults are real and scoreable.** The catalog is one source of truth; injections have a reset path; the answer key makes harnesses comparable and makes "was the agent right?" measurable.
+5. **TM Forum is treated as a first-class external interface**, not a cosmetic façade, including order-based writes and `held` for L3 approvals.
+6. **Productization rules are explicit** (naming, theme, configuration through the UI, packaging, versioning, documentation, licences).
+7. **The expo is treated as a product**, not just a demo: storylines, director mode, recording/replay, offline packaging, hot standby.
+
+### 1.2 Where the plan falls short
+
+| # | Weakness | Consequence |
+| --- | --- | --- |
+| 1 | **It is too long and mixes genres.** 1,252 lines containing architecture, milestone tracker, review instructions and status. | Readers cannot tell what is decided, what is built and what is next. Status drifts silently (it did). Fix: this document. |
+| 2 | **15 milestones with no cut line.** | No honest answer to "what ships if the expo is in 8 weeks?". Every milestone is "must". Fix: §5.10 gives explicit cut lines. |
+| 3 | **Capacity is assumed, not measured.** 100 C-RAN / 10,000 UEs on one 512 GB host is a target, not a result. | The design may pass on the laptop and fail at scale. Fix: M2 spikes and M8 ramp with measured footprints, and a go/no-go before M6/M7. |
+| 4 | **TM Forum "fully compliant" is undefined.** No pinned API versions, no CTK target, no statement of which pillars count. | Goal 3 cannot be declared done or scheduled. Fix: pin versions and a CTK exit test at the start of M3. |
+| 5 | **Security and access arrive late (M10).** | The server cannot be shared with partners until M10, but partners are needed for M5 and the expo. Fix: move a minimal auth/roles slice into M5, keep two-person approval for M4. |
+| 6 | **Multi-host was narrowed in one edit** ("start on one VM; add a second only when measured"), then §6 was rewritten to restore it. | The tree and the plan disagreed. Fix: §4.5 is now the single multi-host design; M2 exit criteria include the 2-VM step. |
+| 7 | **Testing strategy is thin.** 18 unit tests for this system; no CI config in the repo; integration is a manually gated suite. | Regressions and flaky faults are found late, on the demo machine. Fix: Phase 0.4 CI + guard tests; M2 unit test list in §5.2.10. |
+| 8 | **Licensing is a footnote.** Open5GS AGPL-3.0, UERANSIM GPL-3.0, MongoDB SSPL. | Commercial distribution or a partner demo can create legal exposure. Fix: a licensing review before any external distribution; separate unmodified images; About page. |
+| 9 | **The plan does not say what "demoable" means.** | Work can continue on internals while nothing runs end to end. Fix: every phase below has an observable acceptance test. |
+| 10 | **The expo critical path (2→3→4→5→6→7) is aggressive.** TMF tier 1 before a map/console means the most visible work lands last. | Risk of a strong backend and a weak show. Fix: consider the alternate sequence in §5.9. |
+
+### 1.3 Goal-by-goal verdict (from the plan's own goals)
+
+| # | Goal | Plan coverage | Verdict |
+| --- | --- | --- | --- |
+| 1 | Laptop → one or more VMs, same code | §6 profiles/hosts/placement/drivers (rewritten 2026-12-10) | **Design now covered; not built.** M2 gate. |
+| 2 | Agent framework separated from the lab | §3 rules, §10 contract, import boundary; M0 done | **Covered.** Guard test exists. |
+| 3 | TM Forum APIs, "fully compliant" | §13.2, 8 APIs, mostly read-only, M3 | **Gap:** late, partial, no conformance target. |
+| 4 | Data model incl. C-RAN/UPF options | §5, UPF modes, address plan | **Mostly covered;** not 3GPP NRM-shaped; SMF↔UPF control now modelled. |
+| 5 | 100 C-RAN / 10,000 UEs | §6.11 ramp, M8 | **Partly:** assumed, not measured; no multi-host capacity plan yet. |
+| 6 | Plug-and-play harness, outside partners | §10, MCP, remote, conformance kit, A/B | **Technically covered; operationally not** (onboarding, isolation, contest flow). |
+| 7 | US map with coordinates | §12.1–12.2 | **Covered.** |
+| 8 | Animation on the US map | §12.1 | **Covered.** |
+| — | Expo showpiece | §12.3 | **Gap:** no director page, partner programme or offline fallback built. |
+| — | Data management layer | §11 | **Covered as design;** Dell AIDP is the reference, Databricks optional. |
+
+### 1.4 What we keep, and what changes
+
+**Keep:** the harness contract and import boundary; real containers; the inventory/revision model; the answer key and evaluation; the fault catalog as one source of truth; scenario/profile separation; TM Forum as the external write path; the productization rules; the theme/branding.
+
+**Change:** single source of truth for status (this document); explicit cut lines; measured capacity gates; CI and guard tests; a minimal auth slice earlier; licensing review before external distribution; and a re-check of milestone order against the expo date.
+
+---
+
+## 2. Consolidated review findings
+
+Status legend: **Fixed** = verified in the tree · **Open** = still true · **Verify** = believed fixed but not re-checked in this pass · **Deferred** = accepted for a later milestone.
+
+### 2.1 Product Phase A (rename, theme, live UE fleet, deployments)
+
+| # | Finding | Status |
+| --- | --- | --- |
+| A1 | WebSocket recomputes the full fleet snapshot per client per tick (0.5 s): full SQLite read, deep copy, diff. Two browsers double the work; not viable at scale. | **Open** — needs one producer task + cached inventory by revision + delta broadcast. |
+| A2 | Probe results are zipped to UE IMSIs positionally; a missing tunnel shifts the mapping and blames the wrong UEs during a fault. | **Open** — join on IMSI or tunnel IP via `nr-cli`/PDU session. Add a missing-tunnel test. |
+| A3 | The live-edit API re-adds the laptop-only gates (`us-dev-small`, 60 gNodeBs / 2,000 UEs). | **Open** — must be replaced by the M2 change service and placement budget, not wrapped. |
+| A4 | The UE view is one full-width row per UE, not a grouped tile grid; ~4 UEs visible at 1080p. | **Confirmed open** (`web/ues.js`, `web/ues.css`). |
+| A5 | UE naming is inconsistent ("UE-00001" vs "Dynamic UE 100001"). | **Open** (cosmetic). |
+| A6 | Every C-RAN shows `cran-live`; UE host shows "Unknown". | **Open** until placement/hosts exist; hide empty fields meanwhile. |
+| A7 | Appending UEs creates many containers; block IDs are positional. | **Open** — allocate per-gNodeB IMSI ranges; key blocks by first IMSI. |
+| A8 | gNodeB stack is a small scroll box; expo must never scroll. | **Open.** |
+| A9 | `versioned_document()` leaves a bare `BEGIN` transaction. | **Verify** — use explicit commit/rollback. |
+| A10 | WebSocket has no authentication (Origin check only). | **Open** — bind to the login session once auth exists. |
+| A11 | Native `window.confirm` dialogs. | **Deferred** to the React console. |
+| A12 | Text 0.65–0.78 rem is too small for the expo wall. | **Deferred** to the show app. |
+
+### 2.2 Milestone 1 (inventory/data model)
+
+| # | Finding | Status |
+| --- | --- | --- |
+| M1.1 | `/30` fronthaul subnets too small for Docker. | **Fixed** (`/24`). |
+| M1.2 | One Docker network per cell site (~1,200 nationally). | **Fixed for the laptop:** one fronthaul network per C-RAN; national grouping still to verify. |
+| M1.3 | NCI did not encode the gNodeB ID. | **Fixed** (`nci = gnb_id << (36 - id_length)`, validated and migrated). |
+| M1.4 | Second SMF/AMF generated but every link points at `-1`. | **Open** (moot until NFs are managed). |
+| M1.5 | Single global UPF selection policy; SMF does not list its UPFs. | **Open** — model `controls_upf_ids` in M2. |
+| M1.6 | `dev-small` did not describe the running lab. | **Fixed for the laptop** (real Compose addresses). |
+| M1.7 | Every edit re-validates ~23k entities (~2.2 s) with the write lock held. | **Open** — bulk endpoint + validation limited to the changed entity/references. |
+| M1.8 | National YAML import ~13 s + store in one request (10.4 MB export). | **Open** — background job with progress. |
+| M1.9 | `created_at` changes on every generation; same seed not byte-identical. | **Open.** |
+| M1.10 | Smaller items: one SRLG per metro, subnet reuse immediately, `/24` UE pools with no capacity check, kind changes on update, reserved IDs, body read before size check, untyped `Intent.expectations`, unused `Request` import. | **Open** unless otherwise noted. |
+
+### 2.3 Milestone 2 (orchestrator and managed core)
+
+**Fixed since the first M2 review:** gNodeB ID collision; observed state overwriting desired state (separate `DeploymentRecord`); plain inventory API bypassing the orchestrator; one failure stopping the wave (per-element `failed` + `blocked_by`); one network per cell site → per C-RAN; `dev-small` for the laptop; telemetry event schema and Parquet sink (partly); managed incident tracker (partly); small deployments panel.
+
+**Still laptop-only / open:**
+
+| # | Finding | Status |
+| --- | --- | --- |
+| M2.1 | The reconciler refuses anything but the laptop scenario; managed AMF/SMF/UPF deployment is not implemented. The core is still Compose. | **Open** — the central M2 gap. |
+| M2.2 | One Docker host, local bridge only; no `Host` entity, placement, overlay/macvlan/ipvlan. | **Open.** |
+| M2.3 | Hard-coded lab IDs (`core-region-live`, `edge-live`, `nf-*-live`), core IP offsets 160–239, subscribers cloned from `999700000000001`, fixed 60/2,000 limits. | **Open.** |
+| M2.4 | Configuration split across scenario YAML, env vars read at import time, and a separate host-prep script. | **Open** — one `DeploymentProfile` per §4.5. |
+| M2.5 | Multi-VM documented, not built. | **Open** — M2 exit step 2. |
+| M2.6 | The VM profile reserves `172.17.0.0/16`, forcing every host to move Docker's default bridge. | **Open** — use a dedicated non-Docker range. |
+| M2.7 | Rollout is serial (45 s NG Setup + 90 s probe wait per gNodeB). | **Open** — parallel per host, paced per AMF. |
+| M2.8 | Managed incidents live in a separate tracker; the main incident flow and the agent never see them. | **Open** — connect in M4. |
+| M2.9 | Status checks are heavy (inspect all containers + `nr-cli` on every poll/sample). | **Open** — node-agent cache. |
+| M2.10 | Address plan does not match deployed addresses (Compose core vs inventory). | **Partly fixed for the laptop;** full fix comes with the managed core. |
+| M2.11 | Expansions depend on the original lab and a hard-coded edge address. | **Open** — removed by the change service/node agent. |
+| M2.12 | NF metrics may never load if the metrics server is not enabled. | **Verify** — render `metrics.server` for AMF/SMF/UPF/PCF; check one sample. |
+
+### 2.4 UI review (expo page + operator console, 2026-12-09)
+
+The pages are still built for a single-subscriber Compose story: no US map, no sites/C-RAN/UPF structure, no hosts, no scale, no login/roles, no approval queue, no TM Forum level selection, no harness picker. The RAN expansion strip contradicts the rest of the page and draws gNodeBs in series. The two pages are near-duplicates. Keep the dark expo visual language, the incident progression strip, the logical topology (as the site drill-down), the scorecard, the agent checklist, pause/full-screen, and the subscriber inspector. Rebuild the topology from data, add grouping/search/filtering, and separate the console from the show app.
+
+**Status:** this is M6/M7 work and is correctly deferred; do not spend more time polishing the current pages beyond the Phase A fixes.
+
+### 2.5 Verification gaps
+
+1. The 15 advanced scenarios each pass individually, but have not yet been run in one single clean suite pass; do that once for the record.
+2. `n3-packet-reordering` passed on 2026-12-11 after a fresh lab redeploy (evidence `[1, 4, 2, 5, 3, 6]`); keep the result in the record.
+3. The integration suite aborts at the first failure and depends on a healthy lab; use per-scenario processes for diagnosis, one suite run for the record.
+4. The legacy Compose lab currently has `pcf`/`udr` restarting and `amf` unhealthy (13 h uptime). Verify it independently before demonstrating the four legacy scenarios.
+5. The fault suite mutates a shared lab; keep the console scenario runner idle and restore 8/8 between runs.
+
+---
+
+## 3. Current implementation status (evidence)
+
+### 3.1 What exists in the tree
+
+| Area | Built today | Notes |
+| --- | --- | --- |
+| Domain/inventory | Typed entities, revisions, If-Match, bulk edits, change log, national generator, address plan, lab-profile store | M1 |
+| Harness | Contract v0, runner, Deep Agents adapter, import-boundary test | M0 |
+| Managed lab | `scenarios/deployments/managed-laptop.yaml`; 11 Open5GS NFs + Mongo, 2 sites, 2 UPFs, 3 cells, 8 UEs, probes | single Docker Engine |
+| Orchestrator | Reconcile/expansion for managed containers, per-element failures, deployment state, telemetry | single-host, laptop-scoped |
+| Faults | Catalog (22 mechanisms), 7 base + 15 advanced injectors, scenario library (35), answer keys, evidence scoring | integration suite gated |
+| Assurance | Managed incident tracker, thresholds, telemetry bus (memory + Parquet) | not the full detector/correlator |
+| API/console | FastAPI + vanilla JS console, inventory/deployments/lab-profiles/fault-scenarios/live APIs, LAN access | not React yet |
+| Web | Console, expo, topology, UEs, deployments, lab profiles, fault scenarios | no US map |
+
+### 3.2 Tests
+
+`python -m unittest discover -s tests` → **18 tests, 18 OK, 1 skipped** (`ManagedFaultIntegration`, gated by `ANL4_MANAGED_FAULT_TESTS=1`). No CI configuration exists yet.
+
+### 3.3 Fault library and verification
+
+Library: **35 scenarios / 22 mechanisms**.
+
+- `scenarios/faults/managed-laptop.yaml` — 20 impact scenarios over 7 mechanisms (fibre, UPF, gNodeB, edge, N3 blackhole, N6 route, return route). Scoring: `impact-and-recovery`.
+- `scenarios/faults/protocol-and-capacity.yaml` — 15 single-mechanism scenarios. Scoring: `evidence-and-recovery`, expected `protocol-or-resource-signal`.
+
+| Scenario | Mechanism | Recorded result |
+| --- | --- | --- |
+| n2-association-loss | n2-sctp-loss | **Pass** (2026-12-10) |
+| n4-association-loss | n4-pfcp-loss | **Pass** (2026-12-10 and 2026-12-11) |
+| n3-path-mtu | n3-mtu-mismatch | **Pass after fix** (2026-12-10 recheck; 2026-12-11) |
+| nrf-service-outage | nrf-down | **Pass** (both days) |
+| udr-service-outage | udr-down | **Pass** (both days) |
+| ausf-service-outage | ausf-down | **Pass** (both days) |
+| pcf-service-outage | pcf-down | **Pass** (both days) |
+| subscriber-missing | subscriber-deprovisioned | **Pass after fix** (recheck; 2026-12-11) |
+| subscriber-key-mismatch | wrong-subscriber-key | **Pass after fix** (2026-12-10 recheck); **re-confirmed** 2026-12-11 with 8/8 recovery |
+| unserved-tac | tac-not-served | **Pass after fix** (2026-12-10 recheck) |
+| upf-throttle | upf-cpu-starved | **Pass** (2026-12-10) |
+| ue-address-capacity | ue-pool-exhausted | **Pass** (2026-12-10 recheck, detect ~35 s) |
+| n3-duplicate | n3-reorder-duplicate | **Pass** (2026-12-10) |
+| n3-packet-reordering | n3-reorder | **Pass** (2026-12-11; replies `[1, 4, 2, 5, 3, 6]`) |
+| regional-registration-storm | registration-storm | **Pass** (2026-12-10) |
+
+Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runtime/advanced-rechecks.jsonl`, `.anl4-runtime/logs/*.log`.
+
+### 3.4 Milestone status
+
+| Milestone | Status |
+| --- | --- |
+| 0 Reorder/contract | ✅ done |
+| 1 Inventory/data model | ✅ done (performance items open) |
+| 2 Multi-host orchestrator + managed core | 🚧 partial, single-host |
+| 3 TM Forum tier 1 | not started |
+| 4 Faults/chaos/assurance/L3-L4 | 🚧 partial (injectors + scenario runner; no scheduler/correlator/executor/guardrails) |
+| 5 Harness + partner portal | not started |
+| 6 React console + US map | not started |
+| 7 Expo show app | not started |
+| 8 On-prem scale-out | not started |
+| 9 Data platform | not started |
+| 10 Access and operations | not started |
+| 11 TMF tiers 2–3 + intents | not started |
+| 12 Agent extensions | not started |
+| 13 Service realism/use cases | not started |
+
+---
+
+## 4. Consolidated architecture and requirements
+
+This section condenses the durable design in `plan-v2.md`; it is not a copy. Where it says **[built]** the tree has it; **[partial]** or **[planned]** means it does not fully.
+
+### 4.1 Goals
+
+1. Configurable: a small number on the laptop; the same code on one or more VMs.
+2. Agent framework separated from the lab: one versioned contract; any harness plugs in.
+3. TM Forum-compliant external APIs, with writes through orders.
+4. A real data model: regions, core/C-RAN/cell sites, gNodeBs, cells, NFs, UPFs, data networks, edge apps, links, subscribers, UEs; every element really running.
+5. 100 C-RAN / ~10,000 UEs, measured.
+6. Plug-and-play harnesses, including partner harnesses.
+7. A detailed US map with placing by coordinates, and the existing animation on it.
+8. A showpiece GUI for a major expo.
+9. (Productization) AutoNet Arena as a product with UI-first configuration, packaging, docs and licensing.
+
+### 4.2 Architecture (condensed)
+
+```
+Browser (console / show app)
+   │ REST + WebSocket deltas
+Platform API (FastAPI): inventory · deployments · faults · incidents · approvals · autonomy · harness registry · evaluation
+   ├── Network domain: inventory · orchestrator (per host) · fault engine · collectors
+   ├── Assurance: detector · correlator · incident store · autonomy policy · executor · answer key
+   ├── Tool gateway: read-only tools (HTTP + MCP), propose-action only
+   └── Harness runner: contract v1, adapters (deepagents, rules, remote, …)
+Telemetry bus: memory ring (default) · Parquet/DuckDB · Kafka/Redpanda · Databricks · Dell AIDP
+Node agent per host: collectors + fault injectors
+Real containers on hosts 1..N: Open5GS NFs · UERANSIM gNB/UE · probes · N6 routers · edge apps
+```
+
+Invariants: the harness sees only the gateway and the incident contract; it can only propose; the executor re-checks preconditions and verifies; the answer key never leaves the platform; one code path at every size.
+
+### 4.3 Package layout and import rules
+
+`anl4/{domain, orchestrator, agent, faults, collectors, telemetry, assurance, tools, intent, tmf, assessment, knowledge, auth, integrations, care, usecases, harness/{contract,runner,adapters}, api}`; `web/` becomes a React/TypeScript workspace in M6; `lab/templates/`; `scenarios/` (what); `profiles/` (where); `deploy/`; `knowledge/runbooks/`.
+
+Rules: `harness.adapters.*` imports only `harness.contract`; `domain` imports nothing above it; `api` wires everything; guard tests fail on Compose lookups, fixed lab IDs/addresses, `from_env()` outside the Docker driver, or scenario-name branches in orchestrator/collectors/telemetry/assurance.
+
+### 4.4 Data model (condensed)
+
+Shared fields: `id`, `name`, `kind`, `labels`, `admin_state`, `created_at`, `placement {host, pod}`, and observed `deployment` state in a separate table. Geo entities carry `location {lat, lon}`.
+
+Entities: `Host`, `Region`, `CoreSite`, `CranSite`, `CellSite`, `GNodeB`, `Cell`, `NetworkFunction` (with `controls_upf_ids` for SMF), `UpfSelectionPolicy`, `DataNetwork`, `EdgeApp`, `Link` (with `srlg`), `Subscriber`, `UE`, `UeBlock`; later `Intent`, `Slice`, `MaintenanceWindow`, `CustomerTicket`, `Runbook`, `User`/`Role`.
+
+Runtime state is streamed, not stored: NF/site/link oper state and metrics; UE RM/PDU/probe state.
+
+Storage: SQLite/SQLModel for inventory, incidents, approvals, autonomy, audit and answer keys; Postgres for the server when needed. Address plan: deterministic per-network subnets, per-host `ip_range` on spanning networks.
+
+### 4.5 Network domain
+
+- **Scenario** = what: regions, core, C-RAN count, cell sites per C-RAN, UPF mode, UE count/placement. No host fields.
+- **Profile** = where/how: `hosts[]` (name, Docker endpoint, `lab_nic`, CPU/RAM budget, roles), `network.driver` (`bridge|overlay|macvlan|ipvlan`), MTU, pools, placement policy, rollout batch size, UE attach rate.
+- **Placement** assigns every deployable entity to a host/pod (`control`, `core-<region>`, `cran-<cran>`, `upf-<region>`) with policies `pack`, `spread-cran-pods`, `pinned`.
+- **Drivers**: `HostDriver` (list/ensure/create/copy/start/remove/exec/image) and `NetworkDriver`. Single-host members → local bridge; spanning or forced → the profile's multi-host driver. Static IPs on every container, connect networks before start.
+- **Reconcile**: plan diff → apply in staged order (networks → control → cores → C-RAN pods → gNodeBs → subscribers → UE blocks → probes), hosts in parallel, batches within a host, readiness per layer, `failed`/`blocked`/`unreachable`, idempotent, reverse-order removal.
+- **No bind mounts**: render configs and copy them into the container; `config_hash = rendered files + image digest + attachments`.
+
+### 4.6 Faults and chaos
+
+22 real mechanisms (7 impact + 15 protocol/capacity), one catalog, target by element/site/C-RAN/region/random, reset via reconcile. Scenarios compose one or more faults with timing and scoring. Chaos scheduler: seeded, Poisson arrivals, weights, `max_concurrent`, blast-radius cap, protected entities, auto-clear, storm mode. Answer-key ledger hidden from tools. Host isolation is the multi-host fault.
+
+### 4.7 Assurance core
+
+Detector (per-UE probe streaks, NF metric rules, container/link state) → symptoms; correlator groups by lowest common dependency in the inventory graph; incident store with scope/impact/timeline/evidence/findings/proposals/autonomy/scorecard; executor with typed actions, preconditions, apply, verify, rollback, idempotency and per-target serialization; evaluation (`detect_s`, `diagnose_s`, `rca_correct`, `action_correct`, `mttr_s`, false positives, human touches).
+
+### 4.8 Autonomy levels (TM Forum)
+
+L0 manual → L5 full; L3 = system detects/analyses, **human approves every change**; L4 = system decides and acts within intent/policy, verifies, rolls back on failed verification and escalates. Levels are set per scenario/fault class/region with a global default. Re-check against the current IG1218 series and cite the version in the About panel.
+
+### 4.9 Harness contract
+
+Three surfaces only: incident handoff (`IncidentEnvelope`), MCP tool server (HTTP fallback), event channel. Per-incident, read-only, expiring token; scope and tool-call/wall-clock budgets; one result envelope with `ok|not_found|unavailable|timeout|out_of_scope|budget_exhausted`; no IMSIs, fault names or answer keys. Contract versioned; JSON Schemas served; conformance kit for partner harnesses.
+
+### 4.10 Data platform
+
+Optional adapters behind one sink interface: Redpanda/Kafka, Parquet/DuckDB, Databricks, Dell AIDP (reference). The same harness diagnoses from live sources or gold tables; `lakehouse` evidence carries `lag_seconds`.
+
+### 4.11 UIs
+
+- **Operator console**: overview, inventory, deployments (hosts/pods), incidents, approvals, autonomy, harness picker/settings, fault scenarios, lab profiles, data-platform status, settings. Every action has an API; every write audited with a user.
+- **US map**: MapLibre + deck.gl, PMTiles basemap, layers/levels of detail, animated flows, evidence pulses, drill-down, host layer.
+- **Expo show app**: `/show` audience view and `/show/director`, scenes/storylines, harness race, L3-vs-L4 scene, recording and seamless replay, offline packaging, hot standby.
+- Theme tokens exactly as §12.0; brand green #76B900 family; user plane teal; status never colour-only; no third-party logos.
+
+### 4.12 Additional capabilities
+
+Indexed in the plan and scheduled in M11–M13: intents (TMF921), TM Forum tiers 2–3, autonomy self-assessment, proactive/slow-burn faults, domain agents, runbooks/incident memory/post-incident reports, prompt-injection faults, OpenTelemetry tracing/cost, login/roles/two-person rule, Slack/Teams/ServiceNow approvals, maintenance windows, customer complaints, slicing, energy saving/UPF load balancing.
+
+### 4.13 Productization rules
+
+AutoNet Arena naming and API titles; image names `autonet-arena/platform` and `autonet-arena/agent`; `arena` alias for `anl4`; everything configurable in the UI; one platform image + one node-agent image; first-run wizard; semantic versions for product, contract and profile format; automatic DB migrations; lab survives upgrades; user/partner/admin docs; third-party licence page; no hard-coded topology/addresses/names; all UI text localisable.
+
+---
+
+## 5. Detailed execution plan
+
+### 5.0 Assumptions and rhythm
+
+- Unknown: the expo date and hardware (Decision D1). Estimates below are working-day ranges for one senior engineer plus agent assistance.
+- One work item per commit; each commit has passing unit tests; no push until the owner asks.
+- Integration (Docker lab) runs are manual and recorded in `.anl4-runtime/`; unit tests run in CI.
+- The review log stays append-only; new findings get an entry and a line in §2.
+
+### 5.1 Phase 0 — Stabilize (target: 1–2 days)
+
+| ID | Task | Acceptance |
+| --- | --- | --- |
+| P0.1 | Restore the managed lab to 8/8 and run `n3-packet-reordering`; then run all 15 advanced scenarios in one clean suite. **Individual verification done 2026-12-11; one suite pass still to record.** | Per-scenario table, all 15 pass (or a documented unsupported mechanism), lab healthy at the end. |
+| P0.2 | Commit the current slice in small commits: (a) advanced faults + YAML + tests + web evidence display; (b) README; (c) this document + review-log header. Branch first; no push. | `git log` shows 3 focused commits; `git status` clean except the unrelated `.docx`. |
+| P0.3 | Close Phase A must-fixes A1–A4: one WebSocket producer with revision-cached inventory; probe→UE join by IMSI/IP with a missing-tunnel test; remove or explicitly gate the laptop-only edit API against the M2 change service; grouped UE tile grid. | Ws fan-out does one snapshot per tick; a missing tunnel does not shift results; the gate is gone or returns a clear "not supported until M2"; the grid shows dozens of UEs with group headers. |
+| P0.4 | Add CI: unit tests, the import-boundary test, and guard tests (no `com.docker.compose` in orchestrator/collectors/telemetry/assurance, no fixed lab IDs/addresses, no `from_env()` outside the driver). | CI green on a clean checkout; guard test fails if a violation is introduced. |
+| P0.5 | Record D1 (expo date) and D2 (expo hardware) and choose the sequence in §5.9. | A dated decision in §6. |
+
+### 5.2 Phase 1 — Finish Milestone 2 (target: 2–3 weeks)
+
+The gate is one orchestrator path: `dev-small` on `laptop`, `laptop-overlay` and `laptop-2vm`. Work items are ordered so each is independently testable.
+
+**1A. Profiles and domain model (3–4 days)**
+
+- `anl4/domain/profile.py`: `DeploymentProfile` + validation (unique hosts; roles `control/core/ran`; `multi_host_driver: none` only with one host; ipvlan/macvlan require `lab_nic`; pools non-overlapping).
+- Ship `profiles/laptop.yaml`, `profiles/laptop-overlay.yaml`, `profiles/laptop-2vm.yaml`, `profiles/onprem.yaml.example` (gitignore the real onprem file).
+- `Host` entity; `placement {host, pod}` on every deployable; `UeBlock` entity; SMF `controls_upf_ids`; TAC per C-RAN; subscribers from scenario defaults.
+- Address plan records driver/VLAN/per-host `ip_range`.
+- `dev-small` generated by the same `generate()` as national: 1 region, 2 C-RAN, 2 UPF, 3 cells, 8 UEs (3/3/2), deterministic for a seed; national still 100 C-RAN / ~10k UEs.
+
+**1B. Host and network drivers (3–4 days)**
+
+- `HostDriver`/`NetworkDriver` protocols; `DockerHostDriver` for `default`, `unix://`, `npipe://`, `ssh://`, `tcp+tls://`; `Bridge`, `IpvlanL2`, `Macvlan`, `Overlay`; `FakeHostDriver` for tests.
+- Labels on every object (`anl4.managed`, `anl4.stack`, `anl4.entity`, `anl4.kind`, `anl4.host`, `anl4.pod`, `anl4.revision`, `anl4.config_hash`); names `anl4-<entity>`.
+- No bind mounts; copy rendered configs/scripts before start; changed `config_hash` replaces only that element.
+
+**1C. Reconciler (4–5 days)**
+
+- Plan diff vs actual per host; staged apply; hosts in parallel; `rollout.batch_size`; UE attach rate per AMF; readiness per layer with configurable timeouts; failure `failed`/dependents `blocked`; host `unreachable`; idempotent; `down` removes only managed objects.
+- Unit tests with `FakeHostDriver`: create order, idempotency, one failure does not stop other hosts, host unreachable, config change replaces one element.
+
+**1D. Fully managed core (4–5 days)**
+
+- Render all 11 NFs + Mongo + per-C-RAN UPF/router/edge; per-region core; SMF lists its UPFs with TAC/DNN; separate UE pools per UPF; N6 route per site; metrics server enabled; subscriber batch upsert; generic `nf-start.sh`.
+- Golden-file tests for every template, including SMF UPF list and NCI.
+- No Compose lookups in the managed path; the legacy Compose lab keeps running untouched.
+
+**1E. Change service and API (3 days)**
+
+- `anl4/network/changes.py` `plan_change`/`apply_change` for add/remove gNodeB, cell site, UPF, UE block, C-RAN; one revision per change; placement re-run; API-agnostic for TMF652 later.
+- `POST /api/network/changes` (dry-run preview), `GET /api/deployments`, `POST /api/deployments/plan|apply`, `GET /api/hosts`; remove `/api/deployments/expansions*`; If-Match and deployment-lock behaviour retained.
+- Update `web/deployments.js`.
+
+**1F. Node agent and telemetry (3–4 days)**
+
+- `agent/` image; per-host collectors (Docker events/stats, `nr-cli`, probe output, NF metrics, routes/qdisc); fault primitives; `TelemetryEvent` with `host`; transport abstraction (HTTP ingest first; Redpanda optional); per-host token.
+- Central exec only for orchestration, not periodic collection.
+
+**1G. CLI and host preparation (2 days)**
+
+- `anl4 plan/up/status/down/host check/host prepare/cleanup-legacy-expansions`.
+- `deploy/hyperv/` PowerShell + runbook + cloud-init for the two VMs; the owner runs it, not the agent.
+
+**1H. Spikes (run first, 1–2 days; write `docs/spikes/m2-multihost.md`)**
+
+1. Static IPs on ipvlan L2 with per-host `ip_range`.
+2. One ipvlan/macvlan network per parent; VLAN sub-interface per spanning network.
+3. Static IPs on attachable overlay; connect before start.
+4. Swarm services still lack device support (plain containers).
+5. Open5GS 2.7.5 SMF with two UPFs: TAC selection per C-RAN; per-UPF UE pools (else NAT on N6 egress, documented).
+6. SCTP N2 and GTP-U N3 across hosts on ipvlan and overlay (MTU 1450 / UE 1400).
+
+Stop and report if 1, 3 or 5 fail — they change the design.
+
+**1I. Acceptance (2 days, on the live lab)**
+
+| Step | Evidence |
+| --- | --- |
+| 0 `laptop`, `dev-small`, 8 UEs | `host check` passes; `anl4 up` from nothing → all NFs registered, 2 UPFs PFCP-associated, 3 gNodeBs NG Setup, 8/8 probes; each UE exits via its C-RAN UPF; add/remove gNodeB + UE block + second UPF converge without touching unrelated containers; 6 and 10 UEs pass; Docker Desktop restart reconverges; managed gNodeB fault opens/recover; legacy Compose scenarios still work; `anl4 down` leaves nothing. Record timings and footprints. |
+| 1 `laptop-overlay` | same items 2–3 with spanning networks on overlay. |
+| 2 `laptop-2vm` | core on `hv1`, both C-RAN pods on `hv2`; items 2–4 pass; N2/N4/UDR-Mongo cross hosts; stopping `hv2` Docker marks elements `unreachable` and recovery reconverges. |
+
+If the VMs cannot be created, finish steps 0–1, deliver the Hyper-V scripts, and **do not mark M2 done**.
+
+### 5.3 Phase 2 — Milestone 3, TM Forum tier 1 (target: 2–3 weeks)
+
+1. Pin API versions and states (start spike) and record them; confirm CTK availability and the certification path.
+2. Generate models from the pinned OpenAPI specs into `anl4/tmf/`; implement TMF630 behaviour.
+3. Tier-1 APIs: TMF639, 634 (NRM-named), 674/673/675, 642, 656, 652 (including `held` for L3 approval), 688 hub/listener.
+4. Route console edits through TMF652 orders to the M2 change service; alarms/problems through 642/656.
+5. Run the CTK for every tier-1 API in CI at the pinned versions.
+
+**Exit:** an external client adds a gNodeB and a UE block via TMF652 and watches the order reach `completed` via TMF688; alarms/problems are readable; CTK passes for every tier-1 API.
+
+### 5.4 Phase 3 — Milestone 4, faults/assurance/L3-L4 (target: 2–3 weeks)
+
+1. Chaos scheduler (seeded, Poisson, weights, concurrency, blast radius, protected entities, auto-clear, storm) and the answer-key ledger; wire all 22 mechanisms through the orchestrator.
+2. Detector + correlator + multi-incident store; connect managed incidents to the main flow.
+3. Executor actions with preconditions/apply/verify/rollback, idempotency and serialization; approvals bound to the inventory revision.
+4. Autonomy policy with L3 approval and L4 guardrails, kill switch, audit, evaluation and scorecards.
+5. Add the multi-fault/cascading and slow-burn scenarios; keep the single-fault advanced set.
+
+**Exit:** two concurrent faults open two incidents; at L3 nothing changes without approval; at L4 a certified action runs automatically, verifies, and a forced verification failure rolls back and escalates.
+
+### 5.5 Phase 4 — Milestone 5, pluggable harness + partner portal (target: 2 weeks)
+
+Contract v1 schemas; tool gateway (MCP + HTTP) with per-incident tokens/budgets; `rules` and `remote` adapters; harness registration and schema-driven settings; conformance kit; picker and A/B replay; partner portal with registration, credentials, own-runs-only view; a minimal auth/roles slice (move part of M10 here so partners can connect safely).
+
+**Exit:** swap harness in the UI without restart; `deepagents` and `rules` pass the kit; an out-of-repo harness registers, passes and completes an investigation; two harnesses compared on one seed; a partner sees only their runs.
+
+### 5.6 Phase 5 — Milestone 6, React console + US map (target: 3 weeks)
+
+React/TS/Vite workspace with shared map/theme/API packages; PMTiles basemap; map layers, levels of detail, animation, host layer, drill-down; console areas; WebSocket deltas; port the topology view; roles.
+
+**Exit:** click to add a gNodeB → TMF652 order → it comes up and attaches UEs on the map; every area works with roles; 60 fps at national inventory size on target hardware.
+
+### 5.7 Phase 6 — Milestone 7, expo show app (target: 2–3 weeks)
+
+`/show` + `/show/director`; scenes; storyline engine and first four storylines; harness race; L3-vs-L4 scene; recording and seamless replay; offline packaging; hot standby.
+
+**Exit:** each storyline runs live and from recording with no visible difference; the director's replay switch works mid-scene; 4K/60 on the actual display; 8-hour unattended attract loop.
+
+### 5.8 Milestones 8–13 (after the expo unless time allows)
+
+- **M8 On-prem scale-out:** VLAN trunk + address block; `host prepare/check`; ramp 10→25→50→100 C-RAN; capacity report per step; 10k UEs across ≥2 VMs; 1-hour chaos with stable memory; host-isolation fault.
+- **M9 Data platform:** Redpanda profile; Databricks sink/pipeline/gold tables; Dell AIDP sink (Iceberg on S3) + transforms; `lakehouse` evidence; data story scene.
+- **M10 Access/operations:** login/roles/two-person rule; Slack/Teams/ServiceNow approvals/change records; maintenance windows. (A minimal slice moves to M5.)
+- **M11 TMF tiers 2–3 + intents:** TMF638/633/641, TMF921, TMF628/649/657, TMF621, TMF632/669/672, TMF702 if adopted; ODA manifests; self-assessment; slow-burn/predicted incidents.
+- **M12 Agent extensions:** multidomain harness, runbooks/incident memory/post-incident reports, prompt-injection faults, OpenTelemetry tracing/cost.
+- **M13 Service realism/use cases:** customer complaints/care view, slicing, energy saving and UPF load balancing.
+
+### 5.9 Sequence, dependencies and critical path
+
+Default sequence: **M2 → M3 → M4**, with **M5 in parallel after M3**, then **M6 → M7**. M8 joins after M2 (needs VMs) and ideally after M4; M9 only needs the M2 telemetry bus.
+
+Recommended alternative if the expo date is firm and TMF tier 1 is not contractually required before the event: **M2 → M4 → M6 → M7 → M3 → M5**. Rationale: M4 makes the demo real (many concurrent incidents, L3/L4), M6/M7 make it visible; TMF tier 1 can be demonstrated on a slice of APIs immediately after, or shown as a read-only facade during the expo. The trade-off is goal 3 (TMF as the main interface) landing later. Record the choice as D3.
+
+Critical path to a demoable expo: M2 (gate) → M4 → M6 → M7. M3 and M5 are parallelizable but compete for the same engineer; do not start them before M2 is green.
+
+### 5.10 Cut lines
+
+If time is short, cut in this order (last first):
+1. M11–M13.
+2. M9 data platform (keep the sink interface and a recorded-data story).
+3. M8 multi-VM scale (keep the laptop + overlay acceptance).
+4. TMF tiers 2–3; keep tier 1 read-only + TMF652/TMF688 writes for the demoed resources.
+5. M5 partner portal; keep the harness picker and the conformance kit internally.
+6. M7 advanced storylines; keep one main storyline and recording/replay.
+Never cut: M2 (one code path), the harness seam, the answer key, verification-before-recovery, and the licensing review.
+
+### 5.11 Definition of done (applies to every work item)
+
+- Unit tests added/updated; CI green; no guard-test violations.
+- The relevant acceptance evidence recorded (commands, output, timings) in `.anl4-runtime/` or `docs/`.
+- Docs updated in this file (status/§2/§3) and the user-facing README where the operator is affected.
+- No hard-coded topology, addresses, names or laptop-only branches.
+- The lab is left in a known state (healthy or cleanly down).
+
+### 5.12 Risks and mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| Multi-host spikes fail (ipvlan/overlay/SMF multi-UPF) | Medium | High | Run §5.2.1H before building 1B–1D; stop and redesign if 1/3/5 fail. |
+| 10k-UE scale is not reached | Medium | High | Measured ramp in M8; footprint table; go/no-go before M6/M7; keep the national goal explicit. |
+| Expo date arrives before M6/M7 | Medium | High | Choose §5.9 alternative; cut lines; rehearse recording/replay early. |
+| Fault suite is flaky and erodes trust | High | Medium | Per-scenario processes, retries only for known timing checks, record evidence; never fake a pass. |
+| TM Forum CTK unavailable/ambiguous | Medium | Medium | Version spike at M3 start; if CTK is unavailable, define an internal conformance report and say so. |
+| Licensing (AGPL/GPL/SSPL) | Medium | High | Legal review before distributing; unmodified separate images; About page; no bundled modifications. |
+| Windows/Docker Desktop instability | Medium | Medium | Keep the Linux VM path (`laptop-2vm`) as the rehearsal and the server as the demo target. |
+| Security/access late | High | High | Move the minimal auth slice into M5; loopback-only until then; no external sharing before it. |
+| Solo bandwidth / agent drift | High | Medium | Small commits, this document as the single status source, review-log entries for every slice. |
+
+### 5.13 How to run the work
+
+1. Read this document and the open decisions (§6).
+2. Pick the next work item in §5 with no unmet dependency.
+3. Write the unit tests and the acceptance evidence first or with the change.
+4. Commit per item; append a review-log entry when a slice is reviewed.
+5. Update §3 status and §2 findings in the same commit as the work.
+
+---
+
+## 6. Decisions and open checks
+
+| ID | Decision | Needed by | Owner | State |
+| --- | --- | --- | --- | --- |
+| D1 | Expo/event date and deadline | Phase 0 | Owner | **Unknown** |
+| D2 | Expo display hardware (one 4K wall vs several) | M6/M7 | Owner | **Unknown** |
+| D3 | Sequence: TMF-first vs demo-first (§5.9) | After M2 | Owner | **Open** |
+| D4 | Partner participation terms, logo permissions, harness contest format | M5 | Owner | **Unknown** |
+| D5 | Identity provider (Keycloak in lab vs corporate IdP) and role owners | M5/M10 | Owner | **Open** |
+| D6 | ITSM (ServiceNow?) and whether L4 may use pre-approved standard changes | M10 | Owner | **Open** |
+| D7 | TM Forum API versions/states and CTK certification path | M3 start | Owner | **Open** |
+| D8 | Dell AIDP licensed components and streaming ingest path | Before M9 | Owner | **Open** |
+| D9 | Databricks Zerobus availability; else Kafka → Structured Streaming | Before M9 | Owner | **Open** |
+| D10 | On-prem hypervisor, VLAN IDs, private address block, VM sizes, SSH access | M8 | Infra team | **Unknown** |
+| D11 | Host OS (Ubuntu 24.04 LTS or similar) with SCTP/TUN on every VM | M2/M8 | Owner | **Open** |
+| D12 | UERANSIM multi-UE-per-process and registration pacing on the pinned image | M2 | Engineering | **Verify in spike** |
+| D13 | First L4-certified actions (`restore_route`, `restart_nf/gnb`; DNN changes stay L3) | M4 | Owner | **Proposed** |
+| D14 | Map tile licence for offline redistribution; `us-atlas` fallback | M6 | Owner | **Open** |
+| D15 | Licensing review before any external distribution | Before partner/expo | Owner | **Open** |
+| D16 | Whether prompts/completions may be stored, and for how long | M4/M12 | Owner | **Open** |
+| D17 | TM Forum AN level assessment document/version and minimum evidence to claim L4 | M11 | Owner | **Open** |
+| D18 | Slicing support on pinned Open5GS/UERANSIM | M13 | Engineering | **Open** |
+| D19 | Energy model: declared power per gNodeB, coverage-overlap groups | M13 | Owner | **Open** |
+
+---
+
+## 7. Verification evidence (appendix)
+
+### 7.1 Unit tests
+
+```
+python -m unittest discover -s tests
+Ran 18 tests in ~8.3 s
+OK (skipped=1)
+```
+
+The skipped test is `ManagedFaultIntegration` (Docker lab, gated by `ANL4_MANAGED_FAULT_TESTS=1`).
+
+### 7.2 Advanced fault runs
+
+- `.anl4-runtime/advanced-checks.jsonl` (2026-12-10): 9 pass, 4 fail (`n3-path-mtu`, `subscriber-missing`, `subscriber-key-mismatch`, `unserved-tac`).
+- `.anl4-runtime/advanced-rechecks.jsonl` (2026-12-10): the 4 fixed scenarios pass, plus `ue-address-capacity`.
+- `.anl4-runtime/logs/*.log` (2026-12-11): n4, n3-path-mtu, nrf, udr, ausf, pcf, subscriber-missing pass; subscriber-key-mismatch was interrupted after fault clear in the earlier session.
+- Direct runs (2026-12-11, after a fresh 8/8 redeploy): `n3-packet-reordering` **pass** (evidence `[1, 4, 2, 5, 3, 6]`, recovered 8/8) and `subscriber-key-mismatch` **pass** (recovered 8/8).
+
+### 7.3 Lab state
+
+- Managed core: 8 UEs across west-1 (3), west-2 (2), east-1 (3); **8/8 healthy after a fresh redeploy on 2026-12-11**. Confirm 8/8 before any fault run.
+- Legacy Compose lab: `pcf`/`udr` were restarting and `amf` unhealthy at 13 h uptime; verify independently before demonstrating the four legacy scenarios.
+
+### 7.4 What "verified" means here
+
+A scenario is "verified" only when a recorded run shows `passed: true`, `recovered_ues` equal to the baseline total, and a healthy baseline after the run. Logs that stop after "Fault cleared" are not a pass.
+
+---
+
+## 8. Changelog
+
+| Date | Change |
+| --- | --- |
+| 2026-12-11 | Consolidated `plan-v2.md` and `review.md` into this document; corrected milestone status; added the detailed Phase 0–6 execution plan, cut lines, risks and decision register. |
+| 2026-12-11 | Verification update: fresh 8/8 redeploy; `n3-packet-reordering` and `subscriber-key-mismatch` passed, so all 15 advanced faults now have recorded passing runs. |

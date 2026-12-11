@@ -1,5 +1,7 @@
 # 5G Service Assurance
 
+**Plan and status:** see [plan-v3.md](plan-v3.md) for the consolidated roadmap, milestone status, review findings and the detailed execution plan.
+
 A live Open5GS standalone lab with three UERANSIM subscribers, a shared gNodeB, an edge application, and a browser console. The console starts a read-only Deep Agents investigation after three consecutive failed probe rounds by default. A separate executor applies one fixed N6 route repair when the operator approves it and live preconditions match.
 
 ## Milestone 0 structure
@@ -119,9 +121,19 @@ Open **Fault scenarios** in the operator console and select **Deploy managed lab
 
 When all eight probes pass, choose **West C-RAN fibre cut and UPF outage**, set **C-RAN scope** to `cran-west`, enter seed `42`, and select **Run scenario**. The timeline shows the Docker fronthaul disconnect, UPF stop, independent probe detections, fault clearance, and restored UE probes. The score compares observed and expected affected cells and verifies recovery. It measures service impact, not model root cause accuracy.
 
-The YAML library in `scenarios/faults/` includes 20 scenarios built from seven mechanisms. Use the scenario editor to save a custom scenario or duplicate a built-in one. Completed runs and their answer keys are saved under `.anl4-runtime/fault-runs/`.
+The YAML library in `scenarios/faults/` includes 35 scenarios built from 22 mechanisms. `managed-laptop.yaml` holds the 20 impact scenarios built from the seven original mechanisms (fibre, UPF, gNodeB, edge, N3, N6 and return-route faults). `protocol-and-capacity.yaml` adds 15 single-mechanism scenarios in five groups:
 
-For the live integration suite, set `ANL4_MANAGED_FAULT_TESTS=1` and run `uv run python -m unittest discover -s tests -p test_fault_scenarios.py -v`. The suite deploys the managed lab and runs one scenario at a time. Keep the console scenario runner idle during the suite. This path runs on a single Docker Engine. Multi-host placement, managed lab profile apply, and the remaining control plane, subscriber and load fault mechanisms are separate work.
+| Group | Mechanisms |
+| --- | --- |
+| Transport | `n2-sctp-loss`, `n4-pfcp-loss`, `n3-mtu-mismatch`, `n3-reorder-duplicate`, `n3-reorder` |
+| Core control plane | `nrf-down`, `udr-down`, `ausf-down`, `pcf-down` |
+| Subscriber data | `subscriber-deprovisioned`, `wrong-subscriber-key` |
+| RAN | `tac-not-served` |
+| Capacity and load | `upf-cpu-starved`, `ue-pool-exhausted`, `registration-storm` |
+
+The protocol and capacity scenarios set `expected: protocol-or-resource-signal` and `scoring: evidence-and-recovery`: each injects one mechanism, requires the lab to be fully healthy first, records the specific protocol or resource evidence it observed, and still requires all UE probes to recover. They are limited to one fault per scenario so the evidence stays attributable. The console shows the evidence in the run score. Use the scenario editor to save a custom scenario or duplicate a built-in one. Completed runs and their answer keys are saved under `.anl4-runtime/fault-runs/`.
+
+For the live integration suite, set `ANL4_MANAGED_FAULT_TESTS=1` and run `uv run python -m unittest discover -s tests -p test_fault_scenarios.py -v`. The suite deploys the managed lab and runs the scenarios one at a time, including the protocol and capacity set. Keep the console scenario runner idle during the suite. This path runs on a single Docker Engine. Multi-host placement, managed lab profile apply, chaos scheduling, incident correlation and L4 guardrails are separate work.
 
 For a projector, open [Expo view](http://127.0.0.1:8184/expo.html) and select **Full screen**. Its animation reflects live probe state and diagnostic events. Green traces the user plane, blue traces signaling, gold carries tool evidence toward the agent, and red marks the interrupted path. **Pause motion** keeps the live status and timeline updating. The operator console has the settings, TM Forum overlays, and full incident evidence.
 
