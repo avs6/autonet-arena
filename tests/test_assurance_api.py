@@ -16,7 +16,7 @@ class AssuranceApiTests(unittest.TestCase):
         self.events = []
         document = generate(load_scenario("dev-managed"),
                             pools=load_profile("laptop").pools.pool_map())
-        state = AssuranceState(document=document, design={})
+        state = AssuranceState(document=document, design={}, persist=False)
         state.catalog.register(ActionSpec(
             name="noop", certified=True, preconditions=[lambda params: True],
             apply=lambda params: self.events.append("apply"),

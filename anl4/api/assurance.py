@@ -46,6 +46,14 @@ class KillSwitchRequest(BaseModel):
     engage: bool
 
 
+class ChaosStartRequest(BaseModel):
+    seed: int = 42
+    mean_interval_s: float = Field(default=5.0, gt=0)
+    ttl_s: float = Field(default=20.0, gt=0)
+    max_concurrent: int = Field(default=2, ge=1, le=10)
+    faults: list[str] = Field(default_factory=lambda: ["gnb-down"])
+
+
 def _state(request: Request) -> AssuranceState:
     state = getattr(request.app.state, "assurance", None)
     if state is None:
@@ -63,7 +71,8 @@ def state_view(request: Request):
                      "levels": state.policy.levels,
                      "kill_switch": state.policy.kill_switch},
         "actions": state.catalog.names(),
-        "chaos": {"active": len(state.scheduler.active()),
+        "chaos": {"running": state.chaos_running(),
+                  "active": len(state.scheduler.active()),
                   "injections": [asdict(item) for item in state.scheduler.answer.all()]},
     }
 
@@ -108,6 +117,7 @@ def submit_proposal(incident_id: str, payload: ProposalRequest, request: Request
                                          policy=state.policy, context=payload.context)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+    state.save()
     return asdict(proposal)
 
 
@@ -116,7 +126,9 @@ def approve_proposal(proposal_id: str, payload: DecisionRequest, request: Reques
     state = _state(request)
     if proposal_id not in state.executor.proposals:
         raise HTTPException(404, "Unknown proposal")
-    return asdict(state.executor.approve(proposal_id, payload.user))
+    result = asdict(state.executor.approve(proposal_id, payload.user))
+    state.save()
+    return result
 
 
 @router.post("/proposals/{proposal_id}/decline", dependencies=[Depends(local_write)])
@@ -124,7 +136,9 @@ def decline_proposal(proposal_id: str, payload: DecisionRequest, request: Reques
     state = _state(request)
     if proposal_id not in state.executor.proposals:
         raise HTTPException(404, "Unknown proposal")
-    return asdict(state.executor.decline(proposal_id, payload.user, payload.reason))
+    result = asdict(state.executor.decline(proposal_id, payload.user, payload.reason))
+    state.save()
+    return result
 
 
 @router.get("/audit")
@@ -142,6 +156,7 @@ def update_autonomy(payload: AutonomyRequest, request: Request):
             state.policy.set_level(key, level)
     if payload.kill_switch is not None:
         state.policy.kill_switch = payload.kill_switch
+    state.save()
     return {"default_level": state.policy.default_level, "levels": state.policy.levels,
             "kill_switch": state.policy.kill_switch}
 
@@ -155,4 +170,22 @@ def kill_switch(payload: KillSwitchRequest, request: Request):
         state.policy.restore()
     state.audit.record(actor="operator", action="kill-switch",
                        outcome="engaged" if payload.engage else "released")
+    state.save()
     return {"kill_switch": state.policy.kill_switch}
+
+
+@router.post("/chaos/start", dependencies=[Depends(local_write)])
+async def start_chaos(payload: ChaosStartRequest, request: Request):
+    state = _state(request)
+    try:
+        return await state.start_chaos(
+            seed=payload.seed, mean_interval_s=payload.mean_interval_s,
+            ttl_s=payload.ttl_s, max_concurrent=payload.max_concurrent,
+            faults=tuple(payload.faults))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post("/chaos/stop", dependencies=[Depends(local_write)])
+async def stop_chaos(request: Request):
+    return await _state(request).stop_chaos()

@@ -57,8 +57,15 @@ class ChaosTests(unittest.TestCase):
 
     def test_storm_respects_the_concurrency_cap(self):
         scheduler = ChaosScheduler(seed=2, mean_interval_s=1000, max_concurrent=2)
-        added = scheduler.storm(0, {"a": 1}, 5)
+        added = scheduler.storm(0, {"a": 1, "b": 1}, 5)
         self.assertEqual(len(added), 2)
+        self.assertEqual(len({item.target for item in added}), 2)
+
+    def test_active_targets_are_not_injected_twice(self):
+        scheduler = ChaosScheduler(seed=1, mean_interval_s=1000, max_concurrent=3)
+        added = scheduler.storm(0, {"a": 1, "b": 1}, 2)
+        self.assertEqual(len({item.target for item in added}), 2)
+        self.assertEqual(scheduler.storm(0, {"a": 1, "b": 1}, 1), [])
 
 
 class CorrelationTests(unittest.TestCase):

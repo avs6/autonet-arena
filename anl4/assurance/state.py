@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import yaml
 
 from anl4.assurance.chaos import ChaosScheduler
 from anl4.assurance.executor import (
-    ActionCatalog, ActionSpec, AuditLog, AutonomyPolicy, Executor,
+    ActionCatalog, ActionSpec, AuditLog, AutonomyPolicy, Executor, Proposal,
 )
-from anl4.assurance.incidents import IncidentStore, Symptom
+from anl4.assurance.injectors import ManagedInjector
+from anl4.assurance.incidents import Incident, IncidentStore, Symptom
+from anl4.assurance.runner import ChaosRunner
 from anl4.domain.addressing import allocate, validate_plan
 from anl4.domain.models import InventoryDocument
 from anl4.domain.profile import load_profile
@@ -21,15 +25,19 @@ from anl4.orchestrator.managed_core import ManagedCore, ng_setup_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGNS = ROOT / ".anl4-runtime" / "deployments"
+ASSURANCE_RUNTIME = ROOT / ".anl4-runtime" / "assurance"
 
 
 class AssuranceState:
     def __init__(self, stack: str = "anl4-inventory", profile: str = "laptop",
-                 document: InventoryDocument | None = None, design=None):
+                 document: InventoryDocument | None = None, design=None,
+                 persist: bool = True, state_dir: Path | None = None):
         self.stack = stack
         self.profile = profile
         self._document = document
         self._design = design
+        self.persist_enabled = persist
+        self.state_dir = state_dir or ASSURANCE_RUNTIME
         self.store = IncidentStore()
         self.audit = AuditLog()
         self.policy = AutonomyPolicy(default_level=3)
@@ -37,6 +45,11 @@ class AssuranceState:
         self._register_actions()
         self.executor = Executor(self.catalog, self.audit, revision=lambda: 0)
         self.scheduler = ChaosScheduler()
+        self.runner = None
+        self._chaos_task = None
+        self.chaos_started = 0.0
+        if self.persist_enabled:
+            self.load()
 
     def document(self) -> InventoryDocument:
         if self._document is not None:
@@ -59,7 +72,83 @@ class AssuranceState:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     def observe(self, symptoms: list[Symptom]):
-        return self.store.observe(symptoms, self.document())
+        touched = self.store.observe(symptoms, self.document())
+        self.save()
+        return touched
+
+    def state_path(self) -> Path:
+        return self.state_dir / f"{self.stack}.json"
+
+    def save(self):
+        if not self.persist_enabled:
+            return
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        data = {
+            "incidents": [asdict(incident) for incident in self.store.incidents.values()],
+            "proposals": [asdict(proposal) for proposal in self.executor.proposals.values()],
+            "audit": self.audit.all(),
+        }
+        path = self.state_path()
+        pending = path.with_suffix(".tmp")
+        pending.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        pending.replace(path)
+
+    def load(self):
+        path = self.state_path()
+        if not path.exists():
+            return
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for entry in data.get("incidents", []):
+            symptoms = [Symptom(**item) for item in entry.pop("symptoms", [])]
+            incident = Incident(**entry)
+            incident.symptoms = symptoms
+            self.store.incidents[incident.id] = incident
+        for entry in data.get("proposals", []):
+            proposal = Proposal(**entry)
+            self.executor.proposals[proposal.id] = proposal
+        self.audit.entries = data.get("audit", [])
+
+    async def start_chaos(self, *, seed: int = 42, mean_interval_s: float = 5.0,
+                          ttl_s: float = 20.0, max_concurrent: int = 2,
+                          faults=("gnb-down",)):
+        await self.stop_chaos()
+        design = self.design()
+        if design is None:
+            raise ValueError("No managed deployment is saved")
+        targets = {cell["id"]: cell["ues"]
+                   for site in design["sites"] for cell in site["cells"]}
+        scheduler = ChaosScheduler(seed=seed, mean_interval_s=mean_interval_s,
+                                   ttl_s=ttl_s, max_concurrent=max_concurrent,
+                                   faults=faults)
+        self.scheduler = scheduler
+        self.runner = ChaosRunner(scheduler, ManagedInjector(design, self.stack),
+                                  self.store, targets=targets, persist=self.save)
+        self.chaos_started = time.monotonic()
+        self._chaos_task = asyncio.create_task(self._chaos_loop())
+        return {"running": True, "targets": sorted(targets)}
+
+    async def _chaos_loop(self):
+        while True:
+            elapsed = time.monotonic() - self.chaos_started
+            try:
+                await asyncio.to_thread(self.runner.step, elapsed)
+            except Exception:  # noqa: BLE001 - one failed injection must not stop the loop
+                pass
+            await asyncio.sleep(1)
+
+    async def stop_chaos(self):
+        task, self._chaos_task = self._chaos_task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        runner, self.runner = self.runner, None
+        if runner is not None:
+            elapsed = time.monotonic() - (self.chaos_started or time.monotonic())
+            await asyncio.to_thread(runner.stop, elapsed)
+        return {"running": False}
+
+    def chaos_running(self) -> bool:
+        return bool(self._chaos_task and not self._chaos_task.done())
 
     def _register_actions(self):
         def managed_ready(params):

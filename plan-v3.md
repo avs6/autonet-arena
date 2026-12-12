@@ -17,7 +17,7 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 - Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is in progress**: the managed fault-scenario runner and **35 scenarios over 22 mechanisms** exist, and the assurance core is implemented — seeded chaos scheduler + answer key, LCA symptom correlator + multi-incident store, executor with verification/rollback, L3/L4 policy + kill switch, audit and evaluation — with a console API and a live L3/L4 demonstration. Wiring the scheduler to live fault injection and scoring incidents end to end remains.
 - Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run and console edits are not yet switched to TMF652; milestones 5–13 have not started.
-- **Unit tests: 103 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- **Unit tests: 106 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -203,7 +203,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | 1 Inventory/data model | ✅ done (performance items open) |
 | 2 Multi-host orchestrator + managed core | ✅ **laptop scope complete** (inventory → design → deploy → change → recover → down; 8/8). Multi-host reconciler, node agent and 2VM scale-out deferred to the scale phase (D20). |
 | 3 TM Forum tier 1 | 🚧 partial: live tier-1 facade (639/642/656/652/688 + 634/673/675, TMF630); console managed edits now use TMF652; CTK pending |
-| 4 Faults/chaos/assurance/L3-L4 | 🚧 partial: injectors + assurance core/API + live L3/L4; live chaos wiring and the two-concurrent-fault test remain |
+| 4 Faults/chaos/assurance/L3-L4 | 🚧 partial: assurance core/API, live L3/L4, live chaos with two concurrent incidents + scorecards + console panel + persistence. Remaining: full live injector coverage and a live rollback. |
 | 5 Harness + partner portal | not started |
 | 6 React console + US map | not started |
 | 7 Expo show app | not started |
@@ -441,7 +441,9 @@ If the VMs cannot be created, finish steps 0–1, deliver the Hyper-V scripts, a
 - `/api/assurance` — symptoms, incidents, proposals, approve/decline, autonomy, kill switch and audit.
 - Live evidence: two symptoms correlated to one `cran-west` incident; L3 proposal `awaiting_approval` → alice approval → `restart_gnb` **verified**, lab 8/8; L4 auto-executed and **verified**, lab 8/8; kill switch returned to `awaiting_approval`; declined; 8 audit entries. Unit suite 103 pass.
 
-**Remaining:** drive the chaos scheduler through the real fault injectors and feed incidents from it; score incidents from the answer key in the console; a two-concurrent-fault live test; approval and kill-switch UI; persist incidents and audit across restart.
+**Live chaos and console (2026-12-11):** the scheduler drives real `gnb-down` injections on the managed lab. With `mean_interval_s=2`, `max_concurrent=2`, `ttl_s=60`, two distinct gNodeBs were stopped (lab 6/8), two incidents opened, and `stop` cleared both, closed them and scored them (`rca_correct: true`, detect 0.4–0.8 s, MTTR 4–6 s) with the lab back at 8/8. The console has an assurance panel with scorecards, proposal approve/decline, autonomy level, kill switch and chaos start/stop. Incidents, proposals and audit persist under `.anl4-runtime/assurance/<stack>.json`.
+
+**Remaining:** chaos applies `gnb-down` only — wire the other injectors and multi-fault scenarios; a live forced-verification rollback; feed probe-tracker symptoms into the same correlator; multi-region two-incident coverage.
 
 ### 5.4 Phase 3 — Milestone 4, faults/assurance/L3-L4 (target: 2–3 weeks)
 
@@ -602,3 +604,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | UI refactor: agent settings, lab profiles and the fault scenario library moved to `/config.html` and `web/settings.js`; the console keeps the live fleet, managed RAN, topology and incident views. Both pages return 200 and the moved IDs are present only on the config page. |
 | 2026-12-11 | TMF orders/hubs persist with crash recovery; the incident tracker observes the managed lab independently of the legacy Compose job. Live TMF642/TMF656: alarm raised → cleared, problem acknowledged → resolved. 78 unit tests pass. |
 | 2026-12-11 | M4 assurance core landed: chaos scheduler + answer key, LCA correlator + multi-incident store, executor with verification/rollback, L3/L4 policy + kill switch, audit, evaluation, `/api/assurance`. Live L3 approval and L4 auto-execution verified at 8/8; kill switch and decline verified. 103 unit tests pass. Live chaos wiring and two-fault scoring remain. |
+| 2026-12-11 | Live chaos wired to the managed lab: two concurrent gNB faults → two incidents, stop → cleared/closed/scored (RCA true, MTTR 4–6 s), lab 8/8. Incidents/proposals/audit persist; console assurance panel added with scorecards, approvals, autonomy, kill switch and chaos start/stop. 106 unit tests pass. |

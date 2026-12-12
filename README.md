@@ -139,7 +139,7 @@ Orders and hub registrations persist in `.anl4-runtime/tmf/<stack>.json`; an ord
 
 `/api/assurance` exposes incidents, proposals, approvals, autonomy and audit. A proposal re-checks live preconditions, applies the action, verifies the result and rolls back on failure. At **L3** a named operator must approve; at **L4** a certified action runs automatically; the kill switch returns to L3 immediately. Failed verification rolls back and escalates. Supported actions today: `restart_gnb` (certified) and `restart_nf` (approval only).
 
-The assurance core also includes a seeded chaos scheduler with a hidden answer key, a symptom correlator that groups by the lowest common inventory dependency, a multi-incident store and answer-key scoring. Driving the scheduler through the live fault injectors and showing the scorecards in the console are the remaining Milestone 4 integration steps.
+The assurance core also includes a seeded chaos scheduler with a hidden answer key, a symptom correlator that groups by the lowest common inventory dependency, a multi-incident store and answer-key scoring. The operator console has an assurance panel showing incidents with scorecards (detect, RCA, MTTR), proposals with approve/decline, the autonomy level, the kill switch and chaos start/stop. Chaos opens one incident per injected gNodeB, clears it after the TTL and scores it. Live chaos currently applies `gnb-down`; the full fault library remains available from the fault-scenario runner.
 
 ## Start the browser console
 

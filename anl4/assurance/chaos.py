@@ -83,8 +83,10 @@ class ChaosScheduler:
         self.next_arrival = self.rng.expovariate(1 / mean_interval_s)
 
     def _eligible(self, targets: dict[str, int]) -> dict[str, int]:
+        active = {entry.target for entry in self.answer.active()}
         return {target: ues for target, ues in targets.items()
-                if target not in self.protected and ues <= self.blast_radius_ues}
+                if target not in self.protected and target not in active
+                and ues <= self.blast_radius_ues}
 
     def _pick_fault(self) -> str:
         names = list(self.weights)
