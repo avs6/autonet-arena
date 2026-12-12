@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AutoNet Arena — Show</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/show.css" />
+</head>
+<body class="show">
+  <header class="top">
+    <div class="brand">
+      <span class="mark">◈</span>
+      <span class="word">AUTONET ARENA</span>
+    </div>
+    <div class="story">
+      <h1 id="story-title">AutoNet Arena</h1>
+      <p id="story-summary">A live 5G assurance lab.</p>
+    </div>
+    <div class="live">
+      <div class="metric"><b id="lab-health">–</b><span>probes</span></div>
+      <div class="metric"><b id="incident-count">–</b><span>incidents</span></div>
+      <div class="mode" id="mode-badge">IDLE</div>
+      <div class="clock" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="scene-wrap">
+      <svg id="scene" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#4de2ff" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#4de2ff" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="glow-fault" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#ff5470" stop-opacity="0.65" />
+            <stop offset="100%" stop-color="#ff5470" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+        <g id="grid"></g>
+        <g id="links"></g>
+        <g id="nodes"></g>
+        <g id="labels"></g>
+      </svg>
+      <div class="legend">
+        <span><i class="dot healthy"></i>healthy</span>
+        <span><i class="dot fault"></i>fault</span>
+        <span><i class="dot pending"></i>pending</span>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <ol class="steps" id="steps"></ol>
+      <div class="rail-block">
+        <h2>Incidents</h2>
+        <div id="incidents" class="cards"><p class="empty">No incident yet.</p></div>
+      </div>
+      <div class="rail-block">
+        <h2>Proposals</h2>
+        <div id="proposals" class="cards"><p class="empty">No proposal yet.</p></div>
+      </div>
+      <div class="rail-block">
+        <h2>Harness race</h2>
+        <div id="comparison" class="cards"><p class="empty">Only in the harness race scene.</p></div>
+      </div>
+      <div class="rail-block">
+        <h2>Scorecards</h2>
+        <div id="scorecards" class="cards"><p class="empty">Scored from the answer key.</p></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="ticker">
+    <div id="messages" class="messages"></div>
+  </footer>
+
+  <div id="curtain" class="curtain">
+    <div>
+      <div class="curtain-mark">◈</div>
+      <h2>AUTONET ARENA</h2>
+      <p id="curtain-sub">Ask the director to start a scene.</p>
+    </div>
+  </div>
+
+  <script src="/show.js"></script>
+</body>
+</html>

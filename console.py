@@ -14,7 +14,7 @@ from uuid import uuid4
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -34,6 +34,7 @@ from anl4.domain.store import InventoryStore
 from anl4.orchestrator.reconcile import summarize_sample
 from anl4.collectors.live import managed_blocks, sample as sample_deployment
 from anl4.telemetry.bus import TelemetryBus
+from anl4.show import ShowService
 from anl4.assurance.managed import ManagedIncidentTracker
 from anl4.api.ues import router as ues_router
 from anl4.api.live import LiveHub, router as live_router
@@ -44,6 +45,7 @@ from anl4.api.auth import router as auth_router, setup_auth
 from anl4.api.harness import router as harness_router, setup_harness
 from anl4.api.managed import router as managed_router
 from anl4.api.map import router as map_router
+from anl4.api.show import router as show_router
 from anl4.assurance.incidents import Symptom
 from anl4.assurance.state import AssuranceState
 from anl4.tmf import TmfService, router as tmf_router
@@ -373,6 +375,7 @@ async def lifespan(app):
         profile=os.environ.get("ANL4_TMF_PROFILE", "laptop"))
     setup_harness(runtime)
     setup_auth(runtime)
+    runtime.show = ShowService(runtime)
     runtime.live = {"observation": None, "incident": None, "simulation": None, "error": None, "flow": []}
     runtime.settings = load_settings()
     runtime.credential = None
@@ -398,6 +401,7 @@ async def lifespan(app):
         if runtime.deployment_task:
             tasks.append(runtime.deployment_task)
         await asyncio.gather(*tasks, return_exceptions=True)
+        await runtime.show.stop()
         runtime.inventory.close()
 
 
@@ -609,6 +613,19 @@ app.include_router(assurance_router)
 app.include_router(harness_router)
 app.include_router(auth_router)
 app.include_router(tmf_router)
+app.include_router(show_router)
+
+
+@app.get("/show", include_in_schema=False)
+def show_page():
+    return FileResponse(ROOT / "web" / "show.html")
+
+
+@app.get("/show/director", include_in_schema=False)
+def show_director_page():
+    return FileResponse(ROOT / "web" / "director.html")
+
+
 ARENA_DIST = ROOT / "frontend" / "dist"
 if ARENA_DIST.exists():
     app.mount("/app", StaticFiles(directory=ARENA_DIST, html=True), name="arena")

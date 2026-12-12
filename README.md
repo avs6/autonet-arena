@@ -180,6 +180,27 @@ Tabs are Map, Incidents, Deployments, Harnesses, Inventory and Configuration. Th
 
 **Measured:** 122.6 fps in headless Edge at 1920×1080 with the national feed (100 C-RANs, 1,008 gNodeBs, 3,430 links) under software WebGL. Target hardware should be at least as fast. The classic console remains at `/`.
 
+## Expo show app
+
+A wall-sized show runs at `/show` and its control desk at `/show/director`. The show page only reads `/api/show/state`; the director posts commands, so one laptop can drive a 4K wall.
+
+**Storylines** (`GET /api/show/storylines`):
+
+| Id | Story | Duration |
+|---|---|---|
+| `golden-path` | A gNodeB drops, probes notice, a harness proposes, the operator approves, the cell heals, the answer key scores it. | ~37 s |
+| `l3-vs-l4` | The same fault twice: L3 waits for a named approval, L4 auto-executes the certified action; human touches and MTTR differ. | ~42 s |
+| `harness-race` | `rules` and `deepagents` investigate one incident; status, action and latency are compared, then the operator applies the fix. | ~48 s |
+| `storm` | Three gNodeBs fail across two C-RANs; the correlator finds `core-lab` as the shared dependency and reports one incident, not three. | ~43 s |
+
+Every step performs a real action: inject a managed fault, set autonomy, propose, approve, run the A/B replay, clear and score. The director can **Skip** a dwell, **Stop** (which clears the fault), set a replay speed and enable an attract **loop** that restarts the scene.
+
+**Recording and replay:** each live run is saved under `.anl4-runtime/show/<run_id>.json`; every event carries the step, narration, lab counts, incidents, proposals and scorecards, so replay reproduces the wall frame for frame. Replay needs the console but **not Docker, the lab or a model**, which is the offline fallback. Switching from a live scene to a replay stops the scene and clears its fault.
+
+**Wall:** SVG topology (C-RAN → gNodeB fan → 5G core) with live per-gNodeB health, fault halos, the step rail, incident/proposal/race/scorecard cards and a narration ticker. Measured **165 fps at 3840×2160** in headless Edge, no console errors; the 4K layout scales the rail and wraps step details.
+
+**Hot standby:** run a second console against the same `.anl4-runtime` (see `deploy/show.ps1`) and point the wall at its port; `GET /api/show/health` reports the service state. The 8-hour loop is implemented (`loop: true` on start) but has not been soak-tested for 8 hours.
+
 ## Start the browser console
 
 Ensure Ollama is running and `qwen3.5:9b` is available. To use another model or a different local Ollama address, set `ANL4_MODEL` or `ANL4_OLLAMA_URL` before launching the console.

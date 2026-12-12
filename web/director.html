@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AutoNet Arena — Director</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/show.css" />
+  <link rel="stylesheet" href="/director.css" />
+</head>
+<body class="director">
+  <header class="top">
+    <div class="brand">
+      <span class="mark">◈</span>
+      <span class="word">DIRECTOR</span>
+    </div>
+    <div class="story">
+      <h1 id="scene-title">No scene running</h1>
+      <p id="scene-sub">Pick a storyline and start the wall.</p>
+    </div>
+    <div class="live">
+      <div class="metric"><b id="lab-health">–</b><span>probes</span></div>
+      <div class="mode" id="mode-badge">IDLE</div>
+      <a class="link-out" href="/show" target="_blank" rel="noopener">Open wall ↗</a>
+    </div>
+  </header>
+
+  <main class="director-grid">
+    <section class="panel">
+      <h2>Run</h2>
+      <label>Storyline
+        <select id="storyline"></select>
+      </label>
+      <label>Mode
+        <select id="mode">
+          <option value="live">Live (needs the lab)</option>
+          <option value="replay">Replay (no lab needed)</option>
+        </select>
+      </label>
+      <label id="recording-row" hidden>Recording
+        <select id="recording"></select>
+      </label>
+      <label>Speed <output id="rate-label">1×</output>
+        <input id="rate" type="range" min="0.5" max="8" step="0.5" value="1" />
+      </label>
+      <label class="check">
+        <input id="loop" type="checkbox" /> Attract loop (restart after each run)
+      </label>
+      <div class="buttons">
+        <button id="start" class="primary">Start</button>
+        <button id="skip">Skip step</button>
+        <button id="stop" class="danger">Stop</button>
+      </div>
+      <p class="hint" id="hint">Start posts to <code>/api/show/start</code> with the local operator header.</p>
+      <div class="stats">
+        <div><b id="stat-step">–</b><span>step</span></div>
+        <div><b id="stat-elapsed">–</b><span>elapsed</span></div>
+        <div><b id="stat-incidents">–</b><span>incidents</span></div>
+        <div><b id="stat-scorecards">–</b><span>scored</span></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Scene</h2>
+      <ol class="steps" id="steps"></ol>
+    </section>
+
+    <section class="panel">
+      <h2>Live detail</h2>
+      <div class="detail">
+        <div>
+          <h3>Incidents</h3>
+          <div id="incidents" class="cards"><p class="empty">None.</p></div>
+        </div>
+        <div>
+          <h3>Proposals</h3>
+          <div id="proposals" class="cards"><p class="empty">None.</p></div>
+        </div>
+        <div>
+          <h3>Scorecards</h3>
+          <div id="scorecards" class="cards"><p class="empty">None.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <h2>Log</h2>
+      <div id="log" class="log"></div>
+    </section>
+  </main>
+
+  <script src="/director.js"></script>
+</body>
+</html>
