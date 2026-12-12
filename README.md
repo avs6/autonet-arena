@@ -153,8 +153,12 @@ The console serves the plug-and-play harness contract and a read-only tool gatew
 | `POST /api/harness/incidents/{id}/token` | Issue a per-incident, scoped, expiring tool token |
 | `POST /api/tools/{tool}` | HTTP tool call with `Authorization: Bearer <token>` |
 | `POST /mcp` | MCP JSON-RPC `initialize`, `tools/list`, `tools/call` |
+| `GET/POST /api/harnesses`, `DELETE /api/harnesses/{name}` | Harness registry (built-in `rules`/`deepagents`, registered remote harnesses) |
+| `POST /api/harness/replay` | A/B replay: run selected harnesses on one incident and compare |
+| `POST /api/auth/users`, `GET /api/auth/whoami` | Issue a one-time bearer token for an admin, operator or partner |
+| `GET /api/partner/harnesses`, `/api/partner/runs`, `POST /api/partner/replay` | Partner portal surface (own harnesses and runs only) |
 
-Tools are `list_resources`, `get_resource`, `get_incident` and `check_probe`. Every call is scope- and budget-checked, expires with the token, and returns one `ToolResult` envelope — `ok`, `not_found`, `unavailable`, `timeout`, `out_of_scope` or `budget_exhausted`. The deterministic `rules` adapter passes the conformance kit (gNodeB fault, route loss, ambiguous evidence). Remote adapters, the registry/picker, A/B replay and the partner portal are the remaining Milestone 5 work.
+Tools are `list_resources`, `get_resource`, `get_incident` and `check_probe`. Every call is scope- and budget-checked, expires with the token, and returns one `ToolResult` envelope — `ok`, `not_found`, `unavailable`, `timeout`, `out_of_scope` or `budget_exhausted`. The deterministic `rules` adapter passes the conformance kit (gNodeB fault, route loss, ambiguous evidence); `deepagents` passes through the same kit with its rules fallback; a registered remote harness is validated through the same contract. The operator console has a harness registry and A/B replay panel, and `/partner.html` is the partner portal. The primary live incident investigation still uses the v0 Deep Agents path; switching it to the registry picker is the remaining integration.
 
 ## Start the browser console
 

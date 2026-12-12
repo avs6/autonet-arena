@@ -3,12 +3,18 @@
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 import json
+from typing import Literal
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field
 
+from anl4.api.security import local_write
 from anl4.harness.conformance import adapter_for, available_adapters, run_conformance
 from anl4.harness.contract.v1 import ToolEndpoint, ToolSpec, envelope_schemas
 from anl4.harness.gateway import GatewayAuthError, Provider, ToolGateway
+from anl4.harness.registry import HarnessRegistry
+from anl4.harness.replay import run_replay
+from anl4.harness.runs import RunStore
 
 
 router = APIRouter()
@@ -32,18 +38,106 @@ def contract():
     return envelope_schemas()
 
 
+def _registry(request: Request) -> HarnessRegistry:
+    registry = getattr(request.app.state, "harness_registry", None)
+    if registry is None:
+        raise HTTPException(503, "The harness registry is not configured")
+    return registry
+
+
+class HarnessRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["in-process", "remote"]
+    endpoint: str | None = None
+    api_key_env: str | None = None
+    description: str = ""
+    settings_schema: dict = Field(default_factory=dict)
+    owner: str | None = None
+
+
+class ReplayRequest(BaseModel):
+    incident_id: str
+    harnesses: list[str] = Field(default_factory=list)
+
+
 @router.get("/api/harness/adapters")
-def adapters():
-    return {"adapters": available_adapters()}
+def adapters(request: Request):
+    registry = getattr(request.app.state, "harness_registry", None)
+    if registry is None:
+        return {"adapters": available_adapters()}
+    return {"adapters": [entry["name"] for entry in registry.list()]}
 
 
 @router.post("/api/harness/conformance/{name}")
-def conformance(name: str):
+def conformance(name: str, request: Request):
+    registry = getattr(request.app.state, "harness_registry", None)
     try:
-        adapter = adapter_for(name)
+        if registry is not None:
+            return registry.conformance(name)
+        return run_conformance(adapter_for(name))
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
-    return run_conformance(adapter)
+
+
+@router.get("/api/harnesses")
+def list_harnesses(request: Request):
+    return _registry(request).list()
+
+
+@router.post("/api/harnesses", status_code=201, dependencies=[Depends(local_write)])
+def register_harness(payload: HarnessRequest, request: Request):
+    try:
+        return _registry(request).register(
+            payload.name, payload.kind, endpoint=payload.endpoint,
+            api_key_env=payload.api_key_env, description=payload.description,
+            settings_schema=payload.settings_schema, owner=payload.owner)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/api/harnesses/{name}", status_code=204)
+def remove_harness(name: str, request: Request):
+    try:
+        if not _registry(request).remove(name):
+            raise HTTPException(404, "Unknown harness")
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post("/api/harnesses/{name}/conformance")
+def harness_conformance(name: str, request: Request):
+    try:
+        return _registry(request).conformance(name)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.post("/api/harness/replay", dependencies=[Depends(local_write)])
+def replay(payload: ReplayRequest, request: Request):
+    registry = _registry(request)
+    gateway = _gateway(request)
+    runs = getattr(request.app.state, "harness_runs", None)
+    assurance = getattr(request.app.state, "assurance", None)
+    if runs is None or assurance is None:
+        raise HTTPException(503, "The run ledger or assurance service is missing")
+    incident = assurance.store.get(payload.incident_id)
+    if incident is None:
+        raise HTTPException(404, "Unknown incident")
+    harnesses = payload.harnesses or [entry["name"] for entry in registry.list()
+                                      if entry.get("enabled", True)]
+    try:
+        return run_replay(registry, gateway, incident, harnesses,
+                          base_url=str(request.base_url).rstrip("/"), runs=runs)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@router.get("/api/harness/runs")
+def harness_runs(request: Request):
+    runs = getattr(request.app.state, "harness_runs", None)
+    if runs is None:
+        raise HTTPException(503, "The run ledger is not configured")
+    return runs.list()
 
 
 @router.get("/api/harness/tools")
@@ -115,6 +209,9 @@ async def mcp(request: Request, authorization: str | None = Header(default=None)
 
 
 def setup_harness(runtime):
+    runtime.harness_registry = HarnessRegistry()
+    runtime.harness_runs = RunStore()
+
     def managed_document():
         assurance = getattr(runtime, "assurance", None)
         if assurance is not None:

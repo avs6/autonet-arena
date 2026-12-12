@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/ues.css?v=2">
   <link rel="stylesheet" href="/deployments.css?v=5">
   <link rel="stylesheet" href="/assurance.css?v=1">
+  <link rel="stylesheet" href="/harnesses.css?v=1">
   <link rel="stylesheet" href="/console-dark.css?v=2">
   <script src="/lab-api.js" defer></script>
   <script src="/live.js?v=5" defer></script>
@@ -19,6 +20,7 @@
   <script src="/console.js?v=5" defer></script>
   <script src="/deployments.js?v=6" defer></script>
   <script src="/assurance.js?v=1" defer></script>
+  <script src="/harnesses.js?v=1" defer></script>
 </head>
 <body>
   <header class="toolbar">
@@ -27,6 +29,7 @@
       <div class="toolbar-actions">
         <span id="connection" class="signal" data-health="pending">Connecting</span>
         <a class="button secondary expo-link" href="/expo.html">Expo view</a>
+        <a class="button secondary expo-link" href="/partner.html">Partner portal</a>
         <a class="button secondary expo-link" href="/config.html">Configuration</a>
       </div>
     </div>
@@ -43,6 +46,7 @@
     <div id="fleet-view"></div>
     <div id="managed-view" data-operator="true"></div>
     <div id="assurance-view" data-operator="true"></div>
+    <div id="harness-view" data-operator="true"></div>
 
     <div class="workspace">
       <section class="panel" aria-labelledby="topology-title">

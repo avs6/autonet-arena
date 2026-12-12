@@ -89,3 +89,14 @@ class ToolGateway:
                               data={"detail": f"{type(error).__name__}: {error}"})
         return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
                           status="ok", data=data if isinstance(data, dict) else {"value": data})
+
+
+class GatewayClient:
+    """The in-process adapter's view of one incident's tool grant."""
+
+    def __init__(self, gateway: ToolGateway, token: str):
+        self.gateway = gateway
+        self.token = token
+
+    def call(self, tool: str, params: dict | None = None) -> ToolResult:
+        return self.gateway.call(self.token, tool, params or {})
