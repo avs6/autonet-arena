@@ -96,6 +96,12 @@ def _tunnel_owners(container) -> dict[str, str]:
     return owners
 
 
+def managed_blocks(sample: dict, stack: str) -> dict:
+    """UE blocks from one managed stack that have probe evidence."""
+    return {key: block for key, block in sample.get("ue_blocks", {}).items()
+            if block.get("stack") == stack and block.get("probe", {}).get("probes")}
+
+
 def sample() -> dict:
     driver = DockerDriver()
     try:
@@ -130,6 +136,7 @@ def sample() -> dict:
                         item["imsi"] = owner
                 blocks[entity_id] = {
                     "status": container.status, "gnb_id": container.labels.get("anl4.gnb"),
+                    "stack": container.labels.get("anl4.stack"),
                     "imsis": [value for value in container.labels.get("anl4.imsis", "").split(",") if value],
                     "expected_ues": len(container.labels.get("anl4.imsis", "").split(",")),
                     "probe": probe_data,

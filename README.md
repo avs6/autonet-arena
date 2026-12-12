@@ -133,7 +133,7 @@ curl -X POST http://127.0.0.1:8184/tmf-api/resourceOrderManagement/v4/resourceOr
        "resourceCharacteristic":[{"name":"cran","value":"cran-west"},{"name":"ueCount","value":2}]}}]}'
 ```
 
-Pinned versions and scope are in [`anl4/tmf/VERSIONS.md`](anl4/tmf/VERSIONS.md). The TM Forum conformance kit has not been run; that remains open check D7.
+Orders and hub registrations persist in `.anl4-runtime/tmf/<stack>.json`; an order interrupted by a console restart is marked failed on load. Pinned versions and scope are in [`anl4/tmf/VERSIONS.md`](anl4/tmf/VERSIONS.md). The TM Forum conformance kit has not been run; that remains open check D7.
 
 ## Start the browser console
 
@@ -146,6 +146,8 @@ uv run python -m uvicorn console:app --host 127.0.0.1 --port 8184
 ```
 
 Open [the local console](http://127.0.0.1:8184). For remote viewing on a Linux VM, keep the console bound to loopback and forward port 8184 over SSH from the viewing computer. Run Docker, Ollama, and the console on that VM.
+
+Configuration lives on [`/config.html`](http://127.0.0.1:8184/config.html): agent model settings, lab profiles and the fault scenario library. The operator console keeps the live fleet, managed RAN, topology and incident views.
 
 ### Serve the console on a trusted LAN
 

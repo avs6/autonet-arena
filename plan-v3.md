@@ -17,7 +17,7 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 - Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is partially built**: a managed fault-scenario runner, answer keys and **35 scenarios over 22 mechanisms** exist. The chaos scheduler, symptom correlator, multi-incident store, executor policy and L4 guardrails do not.
 - Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run and console edits are not yet switched to TMF652; milestones 5–13 have not started.
-- **Unit tests: 75 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- **Unit tests: 78 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -162,7 +162,7 @@ The pages are still built for a single-subscriber Compose story: no US map, no s
 | Faults | Catalog (22 mechanisms), 7 base + 15 advanced injectors, scenario library (35), answer keys, evidence scoring | integration suite gated |
 | Assurance | Managed incident tracker, thresholds, telemetry bus (memory + Parquet) | not the full detector/correlator |
 | API/console | FastAPI + vanilla JS console, inventory/deployments/lab-profiles/fault-scenarios/live APIs, LAN access | not React yet |
-| Web | Console, expo, topology, UEs, deployments, lab profiles, fault scenarios | no US map |
+| Web | Console, expo, topology, UEs, deployments, configuration page (`/config.html`: settings, lab profiles, fault library) | no US map |
 
 ### 3.2 Tests
 
@@ -429,7 +429,9 @@ If the VMs cannot be created, finish steps 0–1, deliver the Hyper-V scripts, a
 
 **Console edits now use TMF652 (2026-12-11):** the managed RAN panel reads `/api/managed/status` and submits orders to `/api/managed/orders`; the TMF652 path now also supports appending a `UeBlock`. Live run through the console API: add `web-1` → 10/10, append one UE → 11/11, delete → 8/8, each order `acknowledged` → `inProgress` → `completed`. Orders are serialised by a lock.
 
-**Still open:** CTK (D7 — unavailable offline; models are hand-written, not generated), live alarm/problem reads, order/hub persistence, and any tier-1 APIs the CTK requires that are not yet exposed.
+**Persistence and live alarms (2026-12-11):** orders and hub registrations persist under `.anl4-runtime/tmf/<stack>.json`; an order interrupted by a console restart is marked `failed` on load. Live TMF642/TMF656 reads were verified by stopping `gnb-east-1`: an alarm was raised (`state: raised`, `major`, "gNodeB container is not running") and a problem opened (`acknowledged`); restoring the gNodeB cleared the alarm and resolved the problem. The tracker now observes the managed lab independently of the legacy Compose deployment job.
+
+**Still open:** CTK (D7 — unavailable offline; models are hand-written, not generated), TMF652 coverage for resources beyond GNodeB/UeBlock, and any tier-1 APIs the CTK requires that are not yet exposed.
 
 ### 5.4 Phase 3 — Milestone 4, faults/assurance/L3-L4 (target: 2–3 weeks)
 
@@ -587,3 +589,5 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | M2 **laptop scope complete** (D20 defers multi-host/2VM): managed labels + probe attribution, `anl4 check`, `--ues 6..10`, add/append/remove change service, subscriber cleanup, saved inventory/design. Live acceptance: 8/8 deploy, 10/10 add, 11/11 append, 8/8 remove, stop/recover reconvergence, incident detection. 57 unit tests pass. |
 | 2026-12-11 | M3 tier-1 facade landed: TMF639/642/656/652/688 + minimal 634/673/675, TMF630 behaviour, orders driving the managed change service, TMF688 events. Live TMF652 add/delete passed; 66 unit tests pass. CTK and console order migration remain (D7). |
 | 2026-12-11 | Console managed edits moved to TMF652: `/api/managed/status` and `/api/managed/orders`, the managed RAN panel reads/submits orders, and the TMF service supports UeBlock appends with a processing lock. Live console run: 8/8 → add 10/10 → append 11/11 → delete 8/8. 75 unit tests pass. CTK and order persistence remain. |
+| 2026-12-11 | UI refactor: agent settings, lab profiles and the fault scenario library moved to `/config.html` and `web/settings.js`; the console keeps the live fleet, managed RAN, topology and incident views. Both pages return 200 and the moved IDs are present only on the config page. |
+| 2026-12-11 | TMF orders/hubs persist with crash recovery; the incident tracker observes the managed lab independently of the legacy Compose job. Live TMF642/TMF656: alarm raised → cleared, problem acknowledged → resolved. 78 unit tests pass. |

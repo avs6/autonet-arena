@@ -32,7 +32,7 @@ from anl4.api.inventory import router as inventory_router
 from anl4.api.deployments import router as deployments_router, resume_after_start
 from anl4.domain.store import InventoryStore
 from anl4.orchestrator.reconcile import summarize_sample
-from anl4.collectors.live import sample as sample_deployment
+from anl4.collectors.live import managed_blocks, sample as sample_deployment
 from anl4.telemetry.bus import TelemetryBus
 from anl4.assurance.managed import ManagedIncidentTracker
 from anl4.api.ues import router as ues_router
@@ -302,8 +302,12 @@ async def collect_deployment_telemetry(runtime):
     while True:
         try:
             sample = await asyncio.to_thread(sample_deployment)
+            # The managed inventory lab is independent of the legacy Compose
+            # deployment job, so gate the tracker on its own probe evidence.
+            sample["ue_blocks"] = managed_blocks(
+                sample, os.environ.get("ANL4_TMF_STACK", "anl4-inventory"))
             sample["managed_incident_events"] = runtime.managed_tracker.observe(
-                sample, ready=runtime.deployment_job["status"] == "ready")
+                sample, ready=bool(sample["ue_blocks"]))
             await asyncio.to_thread(runtime.telemetry_bus.publish_sample, sample)
             runtime.deployment_telemetry.append(sample)
             runtime.deployment_actual = summarize_sample(sample, runtime.inventory.revision())

@@ -3,6 +3,7 @@
 import unittest
 
 from anl4.api.ues import build_rows
+from anl4.collectors.live import managed_blocks
 from anl4.domain.scenario import generate, load_scenario
 from anl4.orchestrator.expansion import expand
 
@@ -46,6 +47,15 @@ class UEViewTests(unittest.TestCase):
         self.assertEqual(by_imsi[managed[0].imsi]["state"], "pending")
         self.assertEqual(by_imsi[managed[1].imsi]["state"], "healthy")
         self.assertEqual(by_imsi[managed[1].imsi]["ue_ip"], "10.45.0.11")
+
+    def test_managed_blocks_filter_by_stack_and_probe_evidence(self):
+        sample = {"ue_blocks": {
+            "inventory": {"stack": "anl4-inventory",
+                          "probe": {"probes": [{"status": "healthy"}]}},
+            "legacy": {"stack": None, "probe": {"probes": []}},
+            "empty": {"stack": "anl4-inventory", "probe": {"probes": []}},
+        }}
+        self.assertEqual(set(managed_blocks(sample, "anl4-inventory")), {"inventory"})
 
 
 if __name__ == "__main__":

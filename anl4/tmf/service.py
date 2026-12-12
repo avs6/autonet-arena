@@ -30,6 +30,7 @@ from anl4.tmf.models import (
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGNS = ROOT / ".anl4-runtime" / "deployments"
+TMF_RUNTIME = ROOT / ".anl4-runtime" / "tmf"
 BASE = "/tmf-api"
 RESOURCE_PATH = "/resourceInventoryManagement/v4/resource"
 ORDER_PATH = "/resourceOrderManagement/v4/resourceOrder"
@@ -184,17 +185,54 @@ def parse_order_item(item: dict) -> tuple[str, dict]:
 
 class TmfService:
     def __init__(self, stack: str = "anl4-inventory", profile: str = "laptop", tracker=None,
-                 document: InventoryDocument | None = None, apply_order=None, publisher=None):
+                 document: InventoryDocument | None = None, apply_order=None, publisher=None,
+                 persist: bool = True, state_dir: Path | None = None):
         self.stack = stack
         self.profile = profile
         self.tracker = tracker
         self._document = document
         self._apply_order = apply_order
         self._publisher = publisher
+        self.persist = persist
+        self.state_dir = state_dir or TMF_RUNTIME
         self.orders: dict[str, dict] = {}
         self.hubs: dict[str, dict] = {}
         self.problem_updates: dict[str, dict] = {}
         self._lock = asyncio.Lock()
+        if self.persist:
+            self._load_state()
+
+    def _state_path(self) -> Path:
+        return self.state_dir / f"{self.stack}.json"
+
+    def _load_state(self):
+        path = self._state_path()
+        if not path.exists():
+            return
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.orders = data.get("orders", {})
+        self.hubs = data.get("hubs", {})
+        changed = False
+        for order in self.orders.values():
+            if order.get("state") in {"acknowledged", "inProgress"}:
+                order["state"] = "failed"
+                order["completionDate"] = now()
+                order["failureReason"] = "console restarted before the order completed"
+                for item in order.get("orderItem", []):
+                    item["state"] = "failed"
+                changed = True
+        if changed:
+            self._persist()
+
+    def _persist(self):
+        if not self.persist:
+            return
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        path = self._state_path()
+        pending = path.with_suffix(".tmp")
+        pending.write_text(json.dumps({"orders": self.orders, "hubs": self.hubs},
+                                      indent=2, default=str), encoding="utf-8")
+        pending.replace(path)
 
     def _load_document(self) -> InventoryDocument:
         if self._document is not None:
@@ -315,6 +353,7 @@ class TmfService:
             item.setdefault("id", str(index + 1))
             item["state"] = "acknowledged"
         self.orders[data["id"]] = data
+        self._persist()
         return ResourceOrder.model_validate(data)
 
     def order(self, order_id: str):
@@ -331,6 +370,7 @@ class TmfService:
         order["state"] = "inProgress"
         for item in order["orderItem"]:
             item["state"] = "inProgress"
+        self._persist()
         await self.publish("resourceOrderStateChange", {"resourceOrder": order})
         try:
             async with self._lock:
@@ -340,6 +380,7 @@ class TmfService:
             for item in order["orderItem"]:
                 item["state"] = "completed"
             order["result"] = result
+            self._persist()
             await self.publish("resourceOrderStateChange", {"resourceOrder": order})
             for item in order["orderItem"]:
                 event = ("resourceCreationNotification" if item["action"] == "add"
@@ -351,6 +392,7 @@ class TmfService:
             order["failureReason"] = f"{type(error).__name__}: {error}"
             for item in order["orderItem"]:
                 item["state"] = "failed"
+            self._persist()
             await self.publish("resourceOrderStateChange", {"resourceOrder": order})
 
     def _apply(self, order: dict):
@@ -394,10 +436,14 @@ class TmfService:
         data["id"] = uuid4().hex[:12]
         data["href"] = f"{BASE}/eventManagement/v4/hub/{data['id']}"
         self.hubs[data["id"]] = data
+        self._persist()
         return EventSubscription.model_validate(data)
 
     def delete_hub(self, hub_id: str) -> bool:
-        return self.hubs.pop(hub_id, None) is not None
+        removed = self.hubs.pop(hub_id, None) is not None
+        if removed:
+            self._persist()
+        return removed
 
     def list_hubs(self) -> list[EventSubscription]:
         return [EventSubscription.model_validate(hub) for hub in self.hubs.values()]

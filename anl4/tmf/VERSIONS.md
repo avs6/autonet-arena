@@ -28,9 +28,10 @@ Exposed behaviour:
   registered callbacks.
 - TMF634/673/675 are minimal read-only views over the same inventory.
 
-Order and event-hub state is in memory in the console process; a restart loses
-pending orders and hub registrations. Persist them when tier 2 adds idempotent
-order replay.
+Orders and event-hub registrations persist under
+`.anl4-runtime/tmf/<stack>.json`. On startup an order that was still
+`acknowledged` or `inProgress` is marked `failed` with a restart reason rather
+than being replayed; idempotent order replay is tier-2 work.
 
 **CTK:** not available in this offline environment. The conformance kit has not
 been run; D7 remains open. Models are hand-written for the fields this project

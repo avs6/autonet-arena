@@ -1,6 +1,8 @@
 """TMF tier-1 mapping, TMF630 behaviour and the order state machine."""
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -8,7 +10,7 @@ from fastapi.testclient import TestClient
 from anl4.domain.profile import load_profile
 from anl4.domain.scenario import generate, load_scenario
 from anl4.tmf.behavior import apply_fields, apply_filter, page, sort_items
-from anl4.tmf.models import OrderItem, Resource, ResourceOrder
+from anl4.tmf.models import EventSubscription, OrderItem, Resource, ResourceOrder
 from anl4.tmf.router import router
 from anl4.tmf.service import (
     TmfService, alarms_from, parse_order_item, problems_from, resources_from,
@@ -98,7 +100,7 @@ class OrderTests(unittest.TestCase):
         async def publisher(event_type, payload):
             events.append((event_type, payload))
 
-        service = TmfService(document=self.document, publisher=publisher,
+        service = TmfService(document=self.document, publisher=publisher, persist=False,
                              apply_order=lambda order: {"healthy": 10, "total": 10})
         order = service.create_order(ResourceOrder(orderItem=[OrderItem(
             action="add", resource={"resourceType": "GNodeB", "name": "tmf-1",
@@ -121,12 +123,44 @@ class OrderTests(unittest.TestCase):
         def failing(order):
             raise RuntimeError("lab refused")
 
-        service = TmfService(document=self.document, publisher=publisher, apply_order=failing)
+        service = TmfService(document=self.document, publisher=publisher, apply_order=failing,
+                             persist=False)
         order = service.create_order(ResourceOrder(orderItem=[OrderItem(
             action="delete", resource={"id": "gnb-west-1", "resourceType": "GNodeB"})]))
         asyncio.run(service.process_order(order.id))
         self.assertEqual(service.orders[order.id]["state"], "failed")
         self.assertIn("lab refused", service.orders[order.id]["failureReason"])
+
+
+class PersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.document = generate(load_scenario("dev-managed"),
+                                 pools=load_profile("laptop").pools.pool_map())
+
+    def test_completed_order_and_hub_survive_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = TmfService(document=self.document, persist=True,
+                                 state_dir=Path(directory),
+                                 apply_order=lambda order: {"healthy": 10, "total": 10})
+            order = service.create_order(ResourceOrder(orderItem=[OrderItem(
+                action="add", resource={"resourceType": "GNodeB", "name": "p-1"})]))
+            asyncio.run(service.process_order(order.id))
+            service.register_hub(EventSubscription(callback="http://127.0.0.1:9/events"))
+            restarted = TmfService(document=self.document, persist=True,
+                                   state_dir=Path(directory))
+            self.assertEqual(restarted.orders[order.id]["state"], "completed")
+            self.assertEqual(len(restarted.hubs), 1)
+
+    def test_interrupted_order_is_failed_on_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = TmfService(document=self.document, persist=True,
+                                 state_dir=Path(directory))
+            order = service.create_order(ResourceOrder(orderItem=[OrderItem(
+                action="add", resource={"resourceType": "GNodeB", "name": "p-1"})]))
+            restarted = TmfService(document=self.document, persist=True,
+                                   state_dir=Path(directory))
+            self.assertEqual(restarted.orders[order.id]["state"], "failed")
+            self.assertIn("restarted", restarted.orders[order.id]["failureReason"])
 
 
 class RouterTests(unittest.TestCase):
