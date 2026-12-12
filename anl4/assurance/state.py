@@ -135,25 +135,31 @@ class AssuranceState:
 
     async def start_chaos(self, *, seed: int = 42, mean_interval_s: float = 5.0,
                           ttl_s: float = 20.0, max_concurrent: int = 2,
-                          faults=("gnb-down",)):
+                          faults=("gnb-down",), targets=None, once: bool = False):
         await self.stop_chaos()
         design = self.design()
         if design is None:
             raise ValueError("No managed deployment is saved")
-        targets = chaos_targets(design, faults)
+        target_map = chaos_targets(design, faults)
+        if targets:
+            unknown = [target for target in targets if target not in target_map]
+            if unknown:
+                raise ValueError("Unknown target for these faults: " + ", ".join(unknown))
+            target_map = {target: target_map[target] for target in targets}
         scheduler = ChaosScheduler(seed=seed, mean_interval_s=mean_interval_s,
                                    ttl_s=ttl_s, max_concurrent=max_concurrent,
-                                   faults=faults)
+                                   faults=faults, once=once)
         self.scheduler = scheduler
         self.runner = ChaosRunner(
             scheduler, ManagedInjector(design, self.stack), self.store,
-            targets=targets, persist=self.save,
+            targets=target_map, persist=self.save,
             actions=lambda incident_id: [
                 proposal.action for proposal in self.executor.proposals.values()
                 if proposal.incident_id == incident_id])
         self.chaos_started = time.monotonic()
+        self._once = once
         self._chaos_task = asyncio.create_task(self._chaos_loop())
-        return {"running": True, "targets": sorted(targets)}
+        return {"running": True, "targets": sorted(target_map), "once": once}
 
     async def _chaos_loop(self):
         while True:
@@ -162,6 +168,9 @@ class AssuranceState:
                 await asyncio.to_thread(self.runner.step, elapsed)
             except Exception:  # noqa: BLE001 - one failed injection must not stop the loop
                 pass
+            if (self._once and self.scheduler.answer.all()
+                    and not self.scheduler.active()):
+                return
             await asyncio.sleep(1)
 
     async def stop_chaos(self):

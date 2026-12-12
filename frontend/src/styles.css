@@ -535,6 +535,26 @@ input:focus, select:focus { border-color: #33506b; }
 .form-actions .button { flex: 1; }
 .order-state { margin: 0; font-size: 12px; color: var(--amber); }
 
+/* fault injection -------------------------------------------------------- */
+.fault-panel { display: flex; flex-direction: column; gap: 10px; }
+.fault-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fault-head h2 { color: var(--ink); text-transform: none; letter-spacing: 0; font-size: 15px; }
+.fault-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.fault-row label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+.fault-row select { min-width: 220px; }
+.fault-row input[type="number"] { width: 110px; }
+.fault-row .button { align-self: flex-end; }
+.chip.live { color: var(--red); border-color: rgba(255, 92, 92, 0.45); }
+.fault-active {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 92, 92, 0.35);
+  background: rgba(255, 92, 92, 0.06);
+  border-radius: 8px;
+  color: #ffb3b3;
+  font-size: 12px;
+}
+
 /* services --------------------------------------------------------------- */
 .services { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .services-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }

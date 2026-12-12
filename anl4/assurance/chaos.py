@@ -85,8 +85,10 @@ class ChaosScheduler:
                  faults=("gnb-down", "upf-down", "fibre-cut"), max_concurrent: int = 2,
                  blast_radius_ues: int = 50, protected=(), ttl_s: float = 45.0,
                  weights: dict[str, float] | None = None,
-                 expected_actions: dict[str, str] | None = None):
+                 expected_actions: dict[str, str] | None = None,
+                 once: bool = False):
         self.rng = random.Random(seed)
+        self.once = once
         self.expected_actions = dict(DEFAULT_EXPECTED_ACTIONS)
         self.expected_actions.update(expected_actions or {})
         self.mean_interval_s = mean_interval_s
@@ -97,7 +99,7 @@ class ChaosScheduler:
         self.protected = set(protected)
         self.ttl_s = ttl_s
         self.answer = AnswerKey()
-        self.next_arrival = self.rng.expovariate(1 / mean_interval_s)
+        self.next_arrival = 0.0 if once else self.rng.expovariate(1 / mean_interval_s)
 
     def _eligible(self, targets: dict[str, int]) -> dict[str, int]:
         active = {entry.target for entry in self.answer.active()}
@@ -129,7 +131,10 @@ class ChaosScheduler:
                 fault, target, at=elapsed, ttl_s=self.ttl_s,
                 seed=self.rng.randrange(2 ** 31),
                 expected_action=self.expected_actions.get(fault)))
-            self.next_arrival += self._arrival()
+            if self.once:
+                self.next_arrival = float("inf")
+            else:
+                self.next_arrival += self._arrival()
         return added
 
     def storm(self, elapsed: float, targets: dict[str, int], count: int = 3) -> list[Injection]:

@@ -640,6 +640,17 @@ def home():
     return RedirectResponse(url="/app/")
 
 
+@app.get("/index.html", include_in_schema=False)
+def legacy_console():
+    return RedirectResponse(url="/app/")
+
+
+@app.get("/expo.html", include_in_schema=False)
+def legacy_expo():
+    """The old expo page is superseded by the recorded show app."""
+    return RedirectResponse(url="/show")
+
+
 @app.get("/show", include_in_schema=False)
 def show_page():
     return FileResponse(ROOT / "web" / "show.html")

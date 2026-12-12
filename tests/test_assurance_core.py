@@ -32,6 +32,14 @@ class ChaosTests(unittest.TestCase):
         self.assertEqual(run(), run())
         self.assertTrue(run())
 
+    def test_once_injects_immediately_and_only_once(self):
+        scheduler = ChaosScheduler(seed=1, mean_interval_s=60, once=True, ttl_s=10)
+        first = scheduler.tick(0.0, {"a": 3, "b": 2})
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(scheduler.active()), 1)
+        self.assertEqual(scheduler.tick(5.0, {"a": 3, "b": 2}), [])
+        self.assertEqual(scheduler.tick(60.0, {"a": 3, "b": 2}), [])  # cleared, never re-injected
+
     def test_concurrency_cap_holds(self):
         scheduler = ChaosScheduler(seed=3, mean_interval_s=2, max_concurrent=2, ttl_s=60)
         for elapsed in range(0, 120):

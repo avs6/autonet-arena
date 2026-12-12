@@ -52,7 +52,8 @@ def _target_kind(action: str) -> str:
             "restart_nf": "network_function"}.get(action, "unknown")
 
 
-def build_report(incident, proposals, runbooks, *, signed_by: str | None = None) -> dict:
+def build_report(incident, proposals, runbooks, *, signed_by: str | None = None,
+                 scope_name: str | None = None) -> dict:
     fault = fault_class(incident)
     title, cause = FAULT_CAUSES.get(fault, ("Unknown fault", "The fault class was not recorded."))
     actions = []
@@ -74,6 +75,7 @@ def build_report(incident, proposals, runbooks, *, signed_by: str | None = None)
     payload = {
         "incident_id": incident.id,
         "scope": incident.scope,
+        "scope_name": scope_name or incident.scope,
         "scope_ids": list(incident.scope_ids),
         "status": incident.status,
         "opened_at": incident.opened_at,
@@ -157,7 +159,7 @@ def _recommendations(incident, scorecard, actions, runbook, fault) -> list[str]:
 def render_markdown(report: dict) -> str:
     score = report.get("scorecard") or {}
     lines = [
-        f"# Incident report — {report['scope']}",
+        f"# Incident report — {report.get('scope_name', report['scope'])}",
         "",
         f"- **Incident:** `{report['incident_id']}`",
         f"- **Status:** {report['status']}",
@@ -248,8 +250,16 @@ class ReportService:
 
     def build(self, incident_id: str, *, signed_by: str | None = None) -> dict:
         incident = self._incident(incident_id)
+        scope_name = None
+        try:
+            document = self.assurance.document()
+            entity = next((item for item in document.entities
+                           if item.id == incident.scope), None)
+            scope_name = entity.name if entity is not None else None
+        except Exception:  # noqa: BLE001 - a report does not depend on the inventory file
+            scope_name = None
         report = build_report(incident, list(self.assurance.executor.proposals.values()),
-                              self.runbooks, signed_by=signed_by)
+                              self.runbooks, signed_by=signed_by, scope_name=scope_name)
         if signed_by:
             self.save(report)
             if report.get("runbook") and not report.get("learned_runbook"):

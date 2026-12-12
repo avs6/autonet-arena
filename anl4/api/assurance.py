@@ -57,6 +57,8 @@ class ChaosStartRequest(BaseModel):
     ttl_s: float = Field(default=20.0, gt=0)
     max_concurrent: int = Field(default=2, ge=1, le=10)
     faults: list[str] = Field(default_factory=lambda: ["gnb-down"])
+    targets: list[str] = Field(default_factory=list)
+    once: bool = False
 
 
 def _state(request: Request) -> AssuranceState:
@@ -202,9 +204,16 @@ async def start_chaos(payload: ChaosStartRequest, request: Request):
         return await state.start_chaos(
             seed=payload.seed, mean_interval_s=payload.mean_interval_s,
             ttl_s=payload.ttl_s, max_concurrent=payload.max_concurrent,
-            faults=tuple(payload.faults))
+            faults=tuple(payload.faults), targets=payload.targets, once=payload.once)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
+
+
+@router.get("/faults")
+def list_faults():
+    from anl4.faults.catalog import MANAGED_CATALOG
+    return [{"id": key, "name": value[0], "target_kind": value[1]}
+            for key, value in sorted(MANAGED_CATALOG.items())]
 
 
 @router.post("/chaos/stop", dependencies=[Depends(operator_write)])

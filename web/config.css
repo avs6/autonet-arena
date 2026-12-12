@@ -10,3 +10,7 @@
 .settings-panel #credential-fields{display:grid;gap:.45rem}
 .settings-panel #credential-fields[hidden]{display:none}
 @media(max-width:720px){.settings-panel .model-numbers,.settings-panel .settings-actions{grid-template-columns:1fr}}
+/* Embedded in the React console's Configuration tab: no duplicate app chrome. */
+html.embedded .toolbar { display: none; }
+html.embedded main { padding-top: .75rem; }
+html.embedded .page-heading { margin-top: 0; }

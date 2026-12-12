@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { getToken, setToken } from "./auth";
 import { MapView } from "./components/MapView";
@@ -8,7 +8,9 @@ import { IncidentsView } from "./components/IncidentsView";
 import { DeploymentsView } from "./components/DeploymentsView";
 import { HarnessesView } from "./components/HarnessesView";
 import { InventoryView } from "./components/InventoryView";
-import type { AssuranceState, Harness, MapData, ManagedStatus } from "./types";
+import type {
+  AssuranceState, Fault, FaultTarget, Harness, MapData, ManagedStatus,
+} from "./types";
 
 const TABS = [
   ["topology", "Topology"],
@@ -29,6 +31,7 @@ export default function App() {
   const [assurance, setAssurance] = useState<AssuranceState | null>(null);
   const [managed, setManaged] = useState<ManagedStatus | null>(null);
   const [harnesses, setHarnesses] = useState<Harness[]>([]);
+  const [faults, setFaults] = useState<Fault[]>([]);
   const [live, setLive] = useState<any>(null);
   const [notice, setNotice] = useState("");
   const [user, setUser] = useState<User | null>(null);
@@ -63,6 +66,25 @@ export default function App() {
       setNotice(String(error));
     }
   }, []);
+
+  useEffect(() => {
+    api<Fault[]>("/api/assurance/faults").then(setFaults).catch(() => setFaults([]));
+  }, []);
+
+  const names = useMemo(() => Object.fromEntries(
+    (mapData?.entities ?? []).map(entity => [entity.id, entity.name]),
+  ), [mapData]);
+
+  const faultTargets = useMemo<FaultTarget[]>(() => {
+    const entities = (mapData?.entities ?? [])
+      .filter(entity => entity.kind === "gnb" || entity.kind === "cran_site")
+      .map(entity => ({
+        id: entity.id,
+        name: entity.name,
+        kind: entity.kind === "gnb" ? "cell" : "site",
+      }));
+    return [...entities, { id: "managed-region", name: "Whole managed region", kind: "region" }];
+  }, [mapData]);
 
   useEffect(() => {
     loadMap();
@@ -185,18 +207,19 @@ export default function App() {
         {tab === "services" && <ServicesView data={mapData} />}
         {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} />}
         {tab === "incidents" && (
-          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite} userName={user?.name ?? null} />
+          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite}
+            userName={user?.name ?? null} faults={faults} targets={faultTargets} names={names} />
         )}
         {tab === "deployments" && (
           <DeploymentsView managed={managed} refresh={loadManaged} notify={setNotice} canWrite={canWrite} />
         )}
         {tab === "harnesses" && (
           <HarnessesView harnesses={harnesses} incidents={assurance?.incidents ?? []}
-            notify={setNotice} canWrite={canWrite} />
+            notify={setNotice} canWrite={canWrite} names={names} />
         )}
         {tab === "inventory" && <InventoryView data={mapData} />}
         {tab === "configuration" && (
-          <iframe className="config-frame" src="/config.html" title="Configuration" />
+          <iframe className="config-frame" src="/config.html?embed=1" title="Configuration" />
         )}
         {notice && <p className="notice">{notice}</p>}
       </main>

@@ -104,7 +104,11 @@ export type AssuranceState = {
   incidents: Incident[];
   proposals: Proposal[];
   autonomy: { default_level: number; kill_switch: boolean; two_person: boolean };
-  chaos: { running: boolean; active: number };
+  chaos: {
+    running: boolean;
+    active: number;
+    injections?: { id: string; fault: string; target: string; cleared_at?: string | null }[];
+  };
   actions: string[];
 };
 
@@ -123,6 +127,18 @@ export type Harness = {
   description?: string;
   enabled?: boolean;
   owner?: string | null;
+};
+
+export type Fault = {
+  id: string;
+  name: string;
+  target_kind: string;
+};
+
+export type FaultTarget = {
+  id: string;
+  name: string;
+  kind: string;
 };
 
 export type ReplayResult = {

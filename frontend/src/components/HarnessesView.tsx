@@ -5,11 +5,12 @@ import type { Harness, Incident, ReplayResult } from "../types";
 type Props = {
   harnesses: Harness[];
   incidents: Incident[];
+  names?: Record<string, string>;
   notify: (message: string) => void;
   canWrite: boolean;
 };
 
-export function HarnessesView({ harnesses, incidents, notify, canWrite }: Props) {
+export function HarnessesView({ harnesses, incidents, notify, canWrite, names = {} }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [incident, setIncident] = useState("");
   const [reports, setReports] = useState<any[]>([]);
@@ -105,7 +106,9 @@ export function HarnessesView({ harnesses, incidents, notify, canWrite }: Props)
           <label>Incident
             <select value={incident} onChange={event => setIncident(event.target.value)}>
               {incidents.map(item => (
-                <option key={item.id} value={item.id}>{item.scope} · {item.id.slice(0, 8)}</option>
+                <option key={item.id} value={item.id}>
+                  {names[item.scope] ?? item.scope} · {item.status}
+                </option>
               ))}
             </select>
           </label>
