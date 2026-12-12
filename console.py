@@ -40,6 +40,7 @@ from anl4.api.live import LiveHub, router as live_router
 from anl4.api.lab_profiles import router as lab_profiles_router
 from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
 from anl4.api.assurance import router as assurance_router
+from anl4.api.harness import router as harness_router, setup_harness
 from anl4.api.managed import router as managed_router
 from anl4.assurance.incidents import Symptom
 from anl4.assurance.state import AssuranceState
@@ -368,6 +369,7 @@ async def lifespan(app):
     runtime.assurance = AssuranceState(
         stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"),
         profile=os.environ.get("ANL4_TMF_PROFILE", "laptop"))
+    setup_harness(runtime)
     runtime.live = {"observation": None, "incident": None, "simulation": None, "error": None, "flow": []}
     runtime.settings = load_settings()
     runtime.credential = None
@@ -600,5 +602,6 @@ app.include_router(lab_profiles_router)
 app.include_router(fault_scenarios_router)
 app.include_router(managed_router)
 app.include_router(assurance_router)
+app.include_router(harness_router)
 app.include_router(tmf_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

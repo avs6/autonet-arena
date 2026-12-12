@@ -141,6 +141,21 @@ Orders and hub registrations persist in `.anl4-runtime/tmf/<stack>.json`; an ord
 
 The assurance core also includes a seeded chaos scheduler with a hidden answer key, a symptom correlator that groups by the lowest common inventory dependency, a multi-incident store and answer-key scoring. The operator console has an assurance panel showing incidents with scorecards (detect, RCA, expected action, MTTR), proposals with approve/decline, the autonomy level, the kill switch and chaos start/stop. Chaos opens one incident per injected target, clears it after the TTL and scores it. The chaos panel runs one fault class per session and covers **all 22 catalog mechanisms**: gNodeB/UPF/edge outages, fronthaul and route cuts, N2/N3/N4 faults, NF outages, subscriber and capacity faults, and a registration storm. With `ANL4_ASSURANCE_SYMPTOMS=1`, probe failures are fed into the correlator and probe incidents close after two healthy samples. The Milestone 4 exit criteria can be re-run against a running console and an 8/8 lab with `python deploy/m4_acceptance.py --url http://127.0.0.1:8184`.
 
+## Harness contract v1 and tool gateway
+
+The console serves the plug-and-play harness contract and a read-only tool gateway:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/harness/contract` | JSON Schemas for `IncidentEnvelope`, `HarnessResult`, `HarnessEvent`, `ToolResult` and `ToolSpec` |
+| `GET /api/harness/adapters` | Available harnesses (`rules` today) |
+| `POST /api/harness/conformance/{name}` | Run the conformance kit |
+| `POST /api/harness/incidents/{id}/token` | Issue a per-incident, scoped, expiring tool token |
+| `POST /api/tools/{tool}` | HTTP tool call with `Authorization: Bearer <token>` |
+| `POST /mcp` | MCP JSON-RPC `initialize`, `tools/list`, `tools/call` |
+
+Tools are `list_resources`, `get_resource`, `get_incident` and `check_probe`. Every call is scope- and budget-checked, expires with the token, and returns one `ToolResult` envelope — `ok`, `not_found`, `unavailable`, `timeout`, `out_of_scope` or `budget_exhausted`. The deterministic `rules` adapter passes the conformance kit (gNodeB fault, route loss, ambiguous evidence). Remote adapters, the registry/picker, A/B replay and the partner portal are the remaining Milestone 5 work.
+
 ## Start the browser console
 
 Ensure Ollama is running and `qwen3.5:9b` is available. To use another model or a different local Ollama address, set `ANL4_MODEL` or `ANL4_OLLAMA_URL` before launching the console.

@@ -16,8 +16,9 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 
 - Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is complete for the single-region managed lab**: the managed fault-scenario runner and **35 scenarios over 22 mechanisms**, the seeded chaos scheduler + answer key over all 22 catalog mechanisms, LCA symptom correlator + multi-incident store, executor with verification/rollback, L3/L4 policy + kill switch, audit, evaluation and the console assurance panel. The exit criteria pass end to end via `deploy/m4_acceptance.py`. Multi-region live correlation is deferred to the scale-out milestone (D20); the TM Forum CTK belongs to M3.
-- Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run and console edits are not yet switched to TMF652; milestones 5–13 have not started.
-- **Unit tests: 122 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run; milestone 5 is in progress.
+- Milestone **5 is in progress**: harness contract v1, a read-only HTTP + MCP tool gateway with per-incident scope/budget/expiry, a deterministic `rules` adapter that passes the conformance kit, and contract/conformance endpoints. Remote adapters, registry/picker, A/B replay, the partner portal and the `deepagents` v1 wrapper remain. Milestones 6–13 have not started.
+- **Unit tests: 130 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -156,7 +157,7 @@ The pages are still built for a single-subscriber Compose story: no US map, no s
 | Area | Built today | Notes |
 | --- | --- | --- |
 | Domain/inventory | Typed entities, revisions, If-Match, bulk edits, change log, national generator, address plan, lab-profile store | M1 |
-| Harness | Contract v0, runner, Deep Agents adapter, import-boundary test | M0 |
+| Harness | Contract v0 + v1, runner, Deep Agents adapter, `rules` adapter, conformance kit, HTTP/MCP tool gateway, import-boundary test | M0/M5 |
 | Managed lab | `scenarios/deployments/managed-laptop.yaml`; 11 Open5GS NFs + Mongo, 2 sites, 2 UPFs, 3 cells, 8 UEs, probes | single Docker Engine |
 | Orchestrator | Reconcile/expansion for managed containers, per-element failures, deployment state, telemetry | single-host, laptop-scoped |
 | Faults | Catalog (22 mechanisms), 7 base + 15 advanced injectors, scenario library (35), answer keys, evidence scoring | integration suite gated |
@@ -204,7 +205,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | 2 Multi-host orchestrator + managed core | ✅ **laptop scope complete** (inventory → design → deploy → change → recover → down; 8/8). Multi-host reconciler, node agent and 2VM scale-out deferred to the scale phase (D20). |
 | 3 TM Forum tier 1 | 🚧 partial: live tier-1 facade (639/642/656/652/688 + 634/673/675, TMF630); console managed edits now use TMF652; CTK pending |
 | 4 Faults/chaos/assurance/L3-L4 | ✅ **complete for the single-region lab**: all 22 mechanisms, assurance core/API, L3/L4, scorecards, persistence, production rollback, probe correlation; `deploy/m4_acceptance.py` passes. Multi-region live is deferred to scale (D20); CTK is M3. |
-| 5 Harness + partner portal | not started |
+| 5 Harness + partner portal | 🚧 partial: contract v1, HTTP+MCP tool gateway, `rules` adapter + conformance kit; remote adapter, registry/picker, A/B replay, partner portal and `deepagents` v1 pending. |
 | 6 React console + US map | not started |
 | 7 Expo show app | not started |
 | 8 On-prem scale-out | not started |
@@ -461,6 +462,13 @@ If the VMs cannot be created, finish steps 0–1, deliver the Hyper-V scripts, a
 
 **Exit:** two concurrent faults open two incidents; at L3 nothing changes without approval; at L4 a certified action runs automatically, verifies, and a forced verification failure rolls back and escalates.
 
+**Status 2026-12-11 — contract v1 and tool gateway:**
+`anl4/harness/contract/v1.py` defines the incident handoff, findings, proposals, events, tool results and tool specs. `anl4/harness/gateway.py` enforces per-incident scope, tool-call budget and token expiry and returns one `ToolResult` envelope per call. `anl4/harness/adapters/rules/` is the deterministic baseline; `anl4/harness/conformance.py` validates status, findings, allowed proposals, target scope, evidence references, event types and budget.
+
+Live smoke: contract version 1.0 served with five schemas; the `rules` adapter passed all three cases; a token issued for a real incident; `get_resource` returned the managed entity; `get_incident` returned the incident; MCP `initialize`, `tools/list` and `tools/call` succeeded over the same token. 130 unit tests pass.
+
+**Remaining:** `deepagents` v1 wrapper, `remote` adapter, harness registry/picker with schema-driven settings, A/B replay, partner portal and the minimal auth slice.
+
 ### 5.5 Phase 4 — Milestone 5, pluggable harness + partner portal (target: 2 weeks)
 
 Contract v1 schemas; tool gateway (MCP + HTTP) with per-incident tokens/budgets; `rules` and `remote` adapters; harness registration and schema-driven settings; conformance kit; picker and A/B replay; partner portal with registration, credentials, own-runs-only view; a minimal auth/roles slice (move part of M10 here so partners can connect safely).
@@ -615,3 +623,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | All 22 catalog mechanisms wired into chaos (base injectors + advanced engine); expected-action scoring produced `action_correct: true` on a live L4 restart; multi-region correlation unit test; console lists the full catalog. 120 unit tests pass. |
 | 2026-12-11 | Production rollback: certified `restore_route` with route + edge-reachability verification. Live: edge down + route lost -> applied, failed verification, rolled back; edge up -> verified; incident scored `action_correct: true`, lab 8/8. 121 unit tests pass. |
 | 2026-12-11 | **M4 closed.** `deploy/m4_acceptance.py` passes the exit criteria end to end: two concurrent incidents, L3 approval, L4 auto, production rollback, kill switch, `action_correct` scorecards, lab 8/8. Added an incident-close endpoint for clean test state. 122 unit tests pass. Multi-region live deferred to scale; CTK is M3. |
+| 2026-12-11 | M5 started: contract v1 schemas, read-only HTTP + MCP tool gateway with scope/budget/expiry, deterministic `rules` adapter passing the conformance kit, contract/conformance/token endpoints. Live smoke passed; 130 unit tests pass. |
