@@ -1,0 +1,12 @@
+.settings-panel{padding:1rem 1.25rem;margin-bottom:1rem}
+.settings-panel h2{margin:0 0 .35rem}
+.settings-panel form{display:grid;gap:.65rem;max-width:48rem}
+.settings-panel form>p{font-size:.86rem;color:var(--muted);line-height:1.45;margin:0}
+.settings-panel label{display:grid;gap:.3rem}
+.settings-panel .model-numbers,.settings-panel .settings-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.settings-panel .form-hint{font-size:.75rem;color:var(--muted);margin:0}
+.settings-panel .check-row{display:flex;align-items:center;gap:.45rem}
+.settings-panel .check-row input{width:auto}
+.settings-panel #credential-fields{display:grid;gap:.45rem}
+.settings-panel #credential-fields[hidden]{display:none}
+@media(max-width:720px){.settings-panel .model-numbers,.settings-panel .settings-actions{grid-template-columns:1fr}}
