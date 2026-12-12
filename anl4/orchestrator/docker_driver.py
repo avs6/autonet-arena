@@ -42,6 +42,15 @@ class DockerDriver:
         return {network.name: network for network in
                 self.client.networks.list(filters={"label": "anl4.managed=true"})}
 
+    def legacy_managed_containers(self):
+        """Only the legacy expansion containers; stack-labelled labs are separate."""
+        return {key: container for key, container in self.managed_containers().items()
+                if "anl4.stack" not in container.labels}
+
+    def legacy_managed_networks(self):
+        return {name: network for name, network in self.managed_networks().items()
+                if "anl4.stack" not in network.attrs.get("Labels", {})}
+
     def ensure_fronthaul(self, cran_id: str, subnet: str):
         name = f"anl4-fh-{cran_id}"
         try:

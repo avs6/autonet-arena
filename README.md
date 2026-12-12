@@ -172,9 +172,13 @@ npm run build
 
 MapLibre renders the bundled `us-atlas` state outlines, a graticule and state labels (no tile server), clustered gNodeBs and C-RANs with live probe health. Inventory links are drawn as deck.gl arcs and faulted gNodeBs pulse; layer toggles, search/locate, a C-RAN list, the selected-C-RAN highlight and **Reset view** drive the view. Click a C-RAN to fit its cells, or the map and choose **Add gNodeB here**; the form sends a TMF652 order and the map refreshes when the gNodeB comes up. `/api/map` also returns links and per-C-RAN children, and the national inventory (100 C-RANs, 1,005 gNodeBs, 3,415 links) serves in about 0.18 s.
 
-Tabs are Map, Incidents, Deployments, Harnesses and Inventory; the header follows `/ws/live` probe counts, and Configuration and the partner portal are linked. The classic console remains at `/`.
+Tabs are Map, Incidents, Deployments, Harnesses, Inventory and Configuration. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
 
-Remaining M6: an optional PMTiles/raster basemap, role-gated views, and a measured 60 fps browser run at national inventory size.
+**Roles:** use **Sign in** with a bearer token created through `/api/auth/users`. Operator and admin sessions can write; viewer and partner sessions are read-only. Without a token the page uses the local operator console header. Write endpoints accept the local console or an operator/admin token (`operator_write`), and user creation requires local or admin access (`admin_write`).
+
+**Basemap:** the default is the offline `us-atlas` outline. To use tiles, rebuild with `VITE_BASEMAP_TILES` (raster XYZ), `VITE_BASEMAP_STYLE_URL` (a full MapLibre style) or `VITE_PMTILES_URL` (the bundled `pmtiles` protocol). No tile archive is committed.
+
+**Measured:** 122.6 fps in headless Edge at 1920×1080 with the national feed (100 C-RANs, 1,008 gNodeBs, 3,430 links) under software WebGL. Target hardware should be at least as fast. The classic console remains at `/`.
 
 ## Start the browser console
 

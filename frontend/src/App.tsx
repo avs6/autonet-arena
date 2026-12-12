@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
+import { getToken, setToken } from "./auth";
 import { MapView } from "./components/MapView";
 import { IncidentsView } from "./components/IncidentsView";
 import { DeploymentsView } from "./components/DeploymentsView";
@@ -13,8 +14,10 @@ const TABS = [
   ["deployments", "Deployments"],
   ["harnesses", "Harnesses"],
   ["inventory", "Inventory"],
+  ["configuration", "Configuration"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+type User = { name: string; role: string; partner_id?: string | null };
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("map");
@@ -24,6 +27,9 @@ export default function App() {
   const [harnesses, setHarnesses] = useState<Harness[]>([]);
   const [live, setLive] = useState<any>(null);
   const [notice, setNotice] = useState("");
+  const [user, setUser] = useState<User | null>(null);
+  const [signIn, setSignIn] = useState(false);
+  const [draft, setDraft] = useState("");
 
   const loadMap = useCallback(async () => {
     try {
@@ -59,6 +65,12 @@ export default function App() {
     loadAssurance();
     loadManaged();
     loadHarnesses();
+    if (getToken()) {
+      api<User>("/api/auth/whoami").then(setUser).catch(() => {
+        setToken("");
+        setUser(null);
+      });
+    }
     const mapTimer = setInterval(() => {
       loadMap();
       loadManaged();
@@ -101,8 +113,33 @@ export default function App() {
     return `${order.id} · ${order.state}`;
   }, [loadMap, loadManaged]);
 
+  async function submitSignIn(event: FormEvent) {
+    event.preventDefault();
+    const token = draft.trim();
+    if (!token) return;
+    setToken(token);
+    try {
+      const me = await api<User>("/api/auth/whoami");
+      setUser(me);
+      setSignIn(false);
+      setDraft("");
+      setNotice(`Signed in as ${me.name} (${me.role})`);
+    } catch (error) {
+      setToken("");
+      setUser(null);
+      setNotice(String(error));
+    }
+  }
+
+  function signOut() {
+    setToken("");
+    setUser(null);
+    setNotice("Signed out; using the local console operator.");
+  }
+
+  const canWrite = !user || user.role === "operator" || user.role === "admin";
   const openIncidents = assurance?.incidents.filter(incident => incident.status === "open").length ?? 0;
-  const probes = live?.summary ?? managed?.summary;
+  const probes = managed?.summary?.ues ? managed.summary : live?.summary;
 
   return (
     <div className="app">
@@ -121,23 +158,41 @@ export default function App() {
           <span className="chip">
             {probes ? `${probes.probes_ok}/${probes.ues} probes` : "connecting"}
           </span>
-          <a href="/config.html">Configuration</a>
+          <span className="chip">{user ? `${user.name} · ${user.role}` : "local operator"}</span>
+          {user ? (
+            <button type="button" className="button secondary" onClick={signOut}>Sign out</button>
+          ) : (
+            <button type="button" className="button secondary" onClick={() => setSignIn(value => !value)}>
+              Sign in
+            </button>
+          )}
           <a href="/partner.html">Partner portal</a>
           <a href="/">Classic console</a>
         </div>
+        {signIn && !user && (
+          <form className="signin" onSubmit={submitSignIn}>
+            <input type="password" value={draft} onChange={event => setDraft(event.target.value)}
+              placeholder="Bearer token" autoComplete="off" />
+            <button type="submit" className="button primary">Use token</button>
+          </form>
+        )}
       </header>
       <main className="content">
-        {tab === "map" && <MapView data={mapData} onAdd={addGnb} />}
+        {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} />}
         {tab === "incidents" && (
-          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} />
+          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite} />
         )}
         {tab === "deployments" && (
-          <DeploymentsView managed={managed} refresh={loadManaged} notify={setNotice} />
+          <DeploymentsView managed={managed} refresh={loadManaged} notify={setNotice} canWrite={canWrite} />
         )}
         {tab === "harnesses" && (
-          <HarnessesView harnesses={harnesses} incidents={assurance?.incidents ?? []} notify={setNotice} />
+          <HarnessesView harnesses={harnesses} incidents={assurance?.incidents ?? []}
+            notify={setNotice} canWrite={canWrite} />
         )}
         {tab === "inventory" && <InventoryView data={mapData} />}
+        {tab === "configuration" && (
+          <iframe className="config-frame" src="/config.html" title="Configuration" />
+        )}
         {notice && <p className="notice">{notice}</p>}
       </main>
     </div>

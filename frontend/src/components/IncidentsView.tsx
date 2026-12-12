@@ -5,9 +5,10 @@ type Props = {
   state: AssuranceState | null;
   refresh: () => Promise<void>;
   notify: (message: string) => void;
+  canWrite: boolean;
 };
 
-export function IncidentsView({ state, refresh, notify }: Props) {
+export function IncidentsView({ state, refresh, notify, canWrite }: Props) {
   if (!state) return <p className="muted">Loading incidents…</p>;
 
   async function act(path: string, method: string, body: unknown) {
@@ -22,6 +23,7 @@ export function IncidentsView({ state, refresh, notify }: Props) {
   const open = state.incidents.filter(incident => incident.status === "open").length;
   return (
     <div className="stack">
+      {canWrite && (
       <section className="panel controls">
         <label>Autonomy
           <select value={state.autonomy.default_level}
@@ -51,6 +53,8 @@ export function IncidentsView({ state, refresh, notify }: Props) {
           {state.autonomy.kill_switch ? " · KILL" : ""}
         </span>
       </section>
+      )}
+      {!canWrite && <p className="chip">read-only session</p>}
 
       {state.incidents.length === 0 && (
         <section className="panel"><p className="muted">No incidents yet.</p></section>
@@ -79,7 +83,7 @@ export function IncidentsView({ state, refresh, notify }: Props) {
             {proposals.map(proposal => (
               <div className="proposal" key={proposal.id}>
                 <span>{proposal.action} · {proposal.state}{proposal.detail ? ` · ${proposal.detail}` : ""}</span>
-                {proposal.state === "awaiting_approval" && (
+                {proposal.state === "awaiting_approval" && canWrite && (
                   <>
                     <button type="button" className="button primary"
                       onClick={() => act(`/api/assurance/proposals/${proposal.id}/approve`,
@@ -93,14 +97,14 @@ export function IncidentsView({ state, refresh, notify }: Props) {
                 )}
               </div>
             ))}
-            {incident.status === "open" && String(incident.scope).startsWith("gnb-") && (
+            {canWrite && incident.status === "open" && String(incident.scope).startsWith("gnb-") && (
               <button type="button" className="button secondary"
                 onClick={() => act(`/api/assurance/incidents/${incident.id}/proposals`, "POST",
                   { action: "restart_gnb", params: { target: incident.scope } })}>
                 Propose restart gNodeB
               </button>
             )}
-            {incident.status === "open" && String(incident.scope).startsWith("cran-") && (
+            {canWrite && incident.status === "open" && String(incident.scope).startsWith("cran-") && (
               <button type="button" className="button secondary"
                 onClick={() => act(`/api/assurance/incidents/${incident.id}/proposals`, "POST",
                   { action: "restore_route", params: { target: incident.scope } })}>

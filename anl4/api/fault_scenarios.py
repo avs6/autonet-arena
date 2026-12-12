@@ -10,14 +10,14 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
-from anl4.api.security import local_write
+from anl4.api.security import operator_write
 from anl4.domain.models import Slug
 from anl4.faults.scenarios import FaultScenario, OPERATIONS, read_library, resolve, run_scenario
 from anl4.orchestrator.managed_core import ManagedCore, ROOT, load_design
 
 
 router = APIRouter(prefix="/api/fault-scenarios")
-WRITE = [Depends(local_write)]
+WRITE = [Depends(operator_write)]
 CUSTOM = ROOT / ".anl4-runtime" / "fault-scenarios"
 RUNS = ROOT / ".anl4-runtime" / "fault-runs"
 logger = logging.getLogger(__name__)

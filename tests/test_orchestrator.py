@@ -94,6 +94,12 @@ class ExpansionTest(unittest.TestCase):
             def managed_networks(self):
                 return {}
 
+            def legacy_managed_containers(self):
+                return self.managed_containers()
+
+            def legacy_managed_networks(self):
+                return self.managed_networks()
+
             def ensure_fronthaul(self, site_id, subnet):
                 self.attempted.append(site_id)
                 raise RuntimeError(f"Fronthaul unavailable: {site_id}")

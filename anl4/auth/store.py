@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PATH = ROOT / ".anl4-runtime" / "users.json"
-ROLES = {"admin", "operator", "partner"}
+ROLES = {"admin", "operator", "partner", "viewer"}
 
 
 def _now() -> str:

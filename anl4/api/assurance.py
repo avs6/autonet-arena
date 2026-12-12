@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from anl4.api.security import local_write
+from anl4.api.security import operator_write
 from anl4.assurance.incidents import Symptom
 from anl4.assurance.state import AssuranceState
 
@@ -94,7 +94,7 @@ def get_incident(incident_id: str, request: Request):
     return asdict(incident)
 
 
-@router.post("/incidents/{incident_id}/close", dependencies=[Depends(local_write)])
+@router.post("/incidents/{incident_id}/close", dependencies=[Depends(operator_write)])
 def close_incident(incident_id: str, payload: CloseRequest, request: Request):
     state = _state(request)
     incident = state.store.close(incident_id, payload.resolution)
@@ -104,7 +104,7 @@ def close_incident(incident_id: str, payload: CloseRequest, request: Request):
     return asdict(incident)
 
 
-@router.post("/symptoms", dependencies=[Depends(local_write)])
+@router.post("/symptoms", dependencies=[Depends(operator_write)])
 def add_symptoms(payload: SymptomRequest, request: Request):
     state = _state(request)
     symptoms = [Symptom(type=item.type, entity_id=item.entity_id, detail=item.detail,
@@ -121,7 +121,7 @@ def list_proposals(request: Request):
     return [asdict(proposal) for proposal in _state(request).executor.proposals.values()]
 
 
-@router.post("/incidents/{incident_id}/proposals", dependencies=[Depends(local_write)])
+@router.post("/incidents/{incident_id}/proposals", dependencies=[Depends(operator_write)])
 def submit_proposal(incident_id: str, payload: ProposalRequest, request: Request):
     state = _state(request)
     if state.store.get(incident_id) is None:
@@ -135,7 +135,7 @@ def submit_proposal(incident_id: str, payload: ProposalRequest, request: Request
     return asdict(proposal)
 
 
-@router.post("/proposals/{proposal_id}/approve", dependencies=[Depends(local_write)])
+@router.post("/proposals/{proposal_id}/approve", dependencies=[Depends(operator_write)])
 def approve_proposal(proposal_id: str, payload: DecisionRequest, request: Request):
     state = _state(request)
     if proposal_id not in state.executor.proposals:
@@ -145,7 +145,7 @@ def approve_proposal(proposal_id: str, payload: DecisionRequest, request: Reques
     return result
 
 
-@router.post("/proposals/{proposal_id}/decline", dependencies=[Depends(local_write)])
+@router.post("/proposals/{proposal_id}/decline", dependencies=[Depends(operator_write)])
 def decline_proposal(proposal_id: str, payload: DecisionRequest, request: Request):
     state = _state(request)
     if proposal_id not in state.executor.proposals:
@@ -160,7 +160,7 @@ def audit(request: Request):
     return _state(request).audit.all()
 
 
-@router.put("/autonomy", dependencies=[Depends(local_write)])
+@router.put("/autonomy", dependencies=[Depends(operator_write)])
 def update_autonomy(payload: AutonomyRequest, request: Request):
     state = _state(request)
     if payload.default_level is not None:
@@ -175,7 +175,7 @@ def update_autonomy(payload: AutonomyRequest, request: Request):
             "kill_switch": state.policy.kill_switch}
 
 
-@router.post("/kill-switch", dependencies=[Depends(local_write)])
+@router.post("/kill-switch", dependencies=[Depends(operator_write)])
 def kill_switch(payload: KillSwitchRequest, request: Request):
     state = _state(request)
     if payload.engage:
@@ -188,7 +188,7 @@ def kill_switch(payload: KillSwitchRequest, request: Request):
     return {"kill_switch": state.policy.kill_switch}
 
 
-@router.post("/chaos/start", dependencies=[Depends(local_write)])
+@router.post("/chaos/start", dependencies=[Depends(operator_write)])
 async def start_chaos(payload: ChaosStartRequest, request: Request):
     state = _state(request)
     try:
@@ -200,6 +200,6 @@ async def start_chaos(payload: ChaosStartRequest, request: Request):
         raise HTTPException(409, str(error)) from error
 
 
-@router.post("/chaos/stop", dependencies=[Depends(local_write)])
+@router.post("/chaos/stop", dependencies=[Depends(operator_write)])
 async def stop_chaos(request: Request):
     return await _state(request).stop_chaos()

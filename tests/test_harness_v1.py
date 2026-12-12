@@ -105,7 +105,8 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(response.json()["passed"])
 
     def test_issue_token_and_call_a_tool(self):
-        token = self.client.post("/api/harness/incidents/inc-1/token").json()["token"]
+        token = self.client.post("/api/harness/incidents/inc-1/token",
+                                 headers={"X-ANL4-Console": "1"}).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
         ok = self.client.post("/api/tools/get_resource", headers=headers, json={"id": "gnb-1"})
         self.assertEqual(ok.status_code, 200)
@@ -115,7 +116,8 @@ class ApiTests(unittest.TestCase):
                                          json={"id": "gnb-1"}).status_code, 401)
 
     def test_mcp_initialize_list_and_call(self):
-        token = self.client.post("/api/harness/incidents/inc-1/token").json()["token"]
+        token = self.client.post("/api/harness/incidents/inc-1/token",
+                                 headers={"X-ANL4-Console": "1"}).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
         init = self.client.post("/mcp", headers=headers,
                                 json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})

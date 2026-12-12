@@ -1,3 +1,5 @@
+import { getToken } from "./auth";
+
 export type ApiOptions = {
   method?: string;
   body?: unknown;
@@ -8,8 +10,9 @@ export type ApiOptions = {
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.console) headers["X-ANL4-Console"] = "1";
-  if (options.token) headers["Authorization"] = `Bearer ${options.token}`;
+  const token = options.token ?? getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (options.console && !token) headers["X-ANL4-Console"] = "1";
   const response = await fetch(path, {
     method: options.method ?? "GET",
     headers,

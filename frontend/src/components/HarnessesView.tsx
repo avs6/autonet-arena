@@ -6,9 +6,10 @@ type Props = {
   harnesses: Harness[];
   incidents: Incident[];
   notify: (message: string) => void;
+  canWrite: boolean;
 };
 
-export function HarnessesView({ harnesses, incidents, notify }: Props) {
+export function HarnessesView({ harnesses, incidents, notify, canWrite }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [incident, setIncident] = useState("");
   const [reports, setReports] = useState<any[]>([]);
@@ -78,7 +79,8 @@ export function HarnessesView({ harnesses, incidents, notify }: Props) {
           ))}
         </div>
         <div className="controls">
-          <button type="button" className="button secondary" onClick={conformance} disabled={busy}>
+          <button type="button" className="button secondary" onClick={conformance}
+            disabled={!canWrite || busy}>
             Run conformance
           </button>
           <span className="chip">{selected.length} selected</span>
@@ -107,7 +109,8 @@ export function HarnessesView({ harnesses, incidents, notify }: Props) {
               ))}
             </select>
           </label>
-          <button type="button" className="button primary" onClick={runReplay} disabled={busy || !incident}>
+          <button type="button" className="button primary" onClick={runReplay}
+            disabled={!canWrite || busy || !incident}>
             Replay with selected
           </button>
         </div>

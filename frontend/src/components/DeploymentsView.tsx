@@ -5,9 +5,10 @@ type Props = {
   managed: ManagedStatus | null;
   refresh: () => Promise<void>;
   notify: (message: string) => void;
+  canWrite: boolean;
 };
 
-export function DeploymentsView({ managed, refresh, notify }: Props) {
+export function DeploymentsView({ managed, refresh, notify, canWrite }: Props) {
   async function deploy() {
     try {
       const job = await api<any>("/api/fault-scenarios/deploy",
@@ -27,7 +28,8 @@ export function DeploymentsView({ managed, refresh, notify }: Props) {
           No saved managed deployment. Deploy the laptop lab from here or run
           <code> python -m anl4 up --scenario dev-managed --profile laptop --yes</code>.
         </p>
-        <button type="button" className="button primary" onClick={deploy}>Deploy managed lab</button>
+        {canWrite && <button type="button" className="button primary" onClick={deploy}>Deploy managed lab</button>}
+        {!canWrite && <p className="chip">read-only session</p>}
       </section>
     );
   }

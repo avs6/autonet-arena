@@ -36,3 +36,39 @@ def local_write(request: Request):
     expected = f"{request.url.scheme}://{request.url.netloc}"
     if request.headers.get("x-anl4-console") != "1" or (origin and origin != expected):
         raise HTTPException(403, "This action requires the local operator console.")
+
+
+def bearer_user(request: Request):
+    users = getattr(request.app.state, "users", None)
+    header = request.headers.get("authorization", "")
+    if users is None or not header.lower().startswith("bearer "):
+        return None
+    return users.authenticate(header.split(" ", 1)[1].strip())
+
+
+def _local_operator(request: Request) -> bool:
+    if request.headers.get("x-anl4-console") != "1":
+        return False
+    origin = request.headers.get("origin")
+    expected = f"{request.url.scheme}://{request.url.netloc}"
+    return not origin or origin == expected
+
+
+def operator_write(request: Request):
+    """A local operator console or an operator/admin bearer token."""
+    if _local_operator(request):
+        return
+    user = bearer_user(request)
+    if user and user.get("role") in {"admin", "operator"}:
+        return
+    raise HTTPException(403, "Operator access required.")
+
+
+def admin_write(request: Request):
+    """User administration is local or restricted to the admin role."""
+    if _local_operator(request):
+        return
+    user = bearer_user(request)
+    if user and user.get("role") == "admin":
+        return
+    raise HTTPException(403, "Admin access required.")

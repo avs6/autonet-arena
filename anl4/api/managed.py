@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from anl4.api.security import local_write
+from anl4.api.security import operator_write
 from anl4.tmf.models import OrderItem, ResourceOrder
 
 
@@ -45,7 +45,7 @@ def get_order(order_id: str, request: Request):
     return order
 
 
-@router.post("/orders", status_code=201, dependencies=[Depends(local_write)])
+@router.post("/orders", status_code=201, dependencies=[Depends(operator_write)])
 async def create_order(payload: ManagedOrderRequest, request: Request):
     service = _service(request)
     if payload.action == "add":

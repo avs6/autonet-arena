@@ -3,12 +3,25 @@ import maplibregl, { Map as MLMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { ArcLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { Protocol } from "pmtiles";
 import statesTopo from "us-atlas/states-10m.json";
 import { feature } from "topojson-client";
 import type { MapData, MapEntity } from "../types";
 
 const STATES = feature(statesTopo as any, (statesTopo as any).objects.states) as any;
 const EMPTY = { type: "FeatureCollection", features: [] } as any;
+const ENV = (import.meta as any).env ?? {};
+const BASEMAP_TILES = ENV.VITE_BASEMAP_TILES as string | undefined;
+const BASEMAP_STYLE = ENV.VITE_BASEMAP_STYLE_URL as string | undefined;
+const PMTILES_URL = ENV.VITE_PMTILES_URL as string | undefined;
+const HAS_BASEMAP = Boolean(BASEMAP_STYLE || BASEMAP_TILES || PMTILES_URL);
+if (PMTILES_URL) {
+  try {
+    maplibregl.addProtocol("pmtiles", new Protocol().tile as any);
+  } catch {
+    /* another bundle already registered the protocol */
+  }
+}
 const COLOR = [
   "match", ["get", "status"],
   "healthy", "#76B900", "fault", "#ff5c5c", "pending", "#f5b942", "#7f8c86",
@@ -33,17 +46,24 @@ function centroid(geometry: any): [number, number] {
   return [sum[0] / points.length, sum[1] / points.length];
 }
 
-function deckLayers(data: MapData | null, pulse: number, showLinks: boolean) {
-  const links = showLinks && data ? (data.links ?? []) : [];
+function deckLayers(data: MapData | null, pulse: number, selectedId: string | null) {
   const faults = data?.entities.filter(entity => entity.kind === "gnb" && entity.status === "fault") ?? [];
+  const children = selectedId && data
+    ? data.entities.filter(entity => entity.kind === "gnb" && entity.cran === selectedId)
+      .map(entity => entity.id)
+    : [];
+  const allowed = new Set(selectedId ? [selectedId, ...children] : []);
+  const arcs = selectedId && data
+    ? data.links.filter(link => allowed.has(link.a) || allowed.has(link.b))
+    : [];
   const radius = 32000 + 22000 * (0.5 + 0.5 * Math.sin(pulse / 3));
   return [
     new ArcLayer({
-      id: "link-arcs", data: links as any, pickable: false,
+      id: "selected-arcs", data: arcs as any, pickable: false,
       getSourcePosition: (item: any) => item.from,
       getTargetPosition: (item: any) => item.to,
-      getSourceColor: [74, 163, 255, 130], getTargetColor: [118, 185, 0, 120],
-      getWidth: 1, greatCircle: true,
+      getSourceColor: [74, 163, 255, 170], getTargetColor: [118, 185, 0, 160],
+      getWidth: 1.4, greatCircle: true,
     }),
     new ScatterplotLayer({
       id: "fault-pulse", data: faults as any, pickable: false,
@@ -56,6 +76,7 @@ function deckLayers(data: MapData | null, pulse: number, showLinks: boolean) {
 type Props = {
   data: MapData | null;
   onAdd: (body: { action: string; gnb: string; cran: string; ues: number }) => Promise<string>;
+  canWrite: boolean;
 };
 
 type LayerKey = "crans" | "gnbs" | "nfs" | "links";
@@ -68,7 +89,7 @@ function nearestCran(data: MapData, lat: number, lng: number) {
   }, data.managed_crans[0]);
 }
 
-export function MapView({ data, onAdd }: Props) {
+export function MapView({ data, onAdd, canWrite }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
@@ -86,7 +107,7 @@ export function MapView({ data, onAdd }: Props) {
   dataRef.current = data;
 
   useEffect(() => {
-    const timer = setInterval(() => setPulse(value => (value + 1) % 20), 160);
+    const timer = setInterval(() => setPulse(value => (value + 1) % 20), 250);
     return () => clearInterval(timer);
   }, []);
 
@@ -113,14 +134,23 @@ export function MapView({ data, onAdd }: Props) {
         })),
     };
     (map.getSource("nfs") as any)?.setData(nfs);
+    const links = {
+      type: "FeatureCollection",
+      features: (next.links ?? []).map(link => ({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [link.from, link.to] },
+        properties: { id: link.id, type: link.type },
+      })),
+    };
+    (map.getSource("links") as any)?.setData(links);
   }
 
   function applyVisibility(next: Record<LayerKey, boolean>) {
     const map = mapRef.current;
     if (!map) return;
     const groups: Record<LayerKey, string[]> = {
-      crans: ["crans"], gnbs: ["gnb-clusters", "gnb-cluster-count", "gnb-points"],
-      nfs: ["nfs"], links: [],
+      crans: ["crans"], gnbs: ["gnb-clusters", "gnb-points"],
+      nfs: ["nfs"], links: ["links"],
     };
     for (const key of Object.keys(groups) as LayerKey[]) {
       for (const id of groups[key]) {
@@ -135,7 +165,7 @@ export function MapView({ data, onAdd }: Props) {
     if (!container.current) return;
     const map = new maplibregl.Map({
       container: container.current,
-      style: {
+      style: BASEMAP_STYLE ? BASEMAP_STYLE : {
         version: 8,
         sources: {},
         layers: [{ id: "bg", type: "background", paint: { "background-color": "#071019" } }],
@@ -146,6 +176,18 @@ export function MapView({ data, onAdd }: Props) {
     } as any);
     mapRef.current = map;
     map.on("load", () => {
+      const tiles = PMTILES_URL
+        ? `pmtiles://${PMTILES_URL}/{z}/{x}/{y}`
+        : BASEMAP_TILES;
+      if (tiles) {
+        map.addSource("basemap", {
+          type: "raster", tiles: [tiles], tileSize: 256, attribution: "Basemap",
+        } as any);
+        map.addLayer({
+          id: "basemap", type: "raster", source: "basemap",
+          paint: { "raster-opacity": 0.72 },
+        } as any);
+      }
       map.addSource("grid", { type: "geojson", data: GRID } as any);
       map.addLayer({
         id: "grid", type: "line", source: "grid",
@@ -154,13 +196,22 @@ export function MapView({ data, onAdd }: Props) {
       map.addSource("states", { type: "geojson", data: STATES } as any);
       map.addLayer({
         id: "states", type: "fill", source: "states",
-        paint: { "fill-color": "#132019", "fill-opacity": 0.9 },
+        paint: { "fill-color": "#132019", "fill-opacity": HAS_BASEMAP ? 0.25 : 0.9 },
       } as any);
       map.addLayer({
         id: "state-borders", type: "line", source: "states",
         paint: { "line-color": "#2f4034", "line-width": 0.8 },
       } as any);
 
+      map.addSource("links", { type: "geojson", data: EMPTY } as any);
+      map.addLayer({
+        id: "links", type: "line", source: "links",
+        paint: {
+          "line-color": "#4aa3ff",
+          "line-width": 0.7,
+          "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.12, 6, 0.45],
+        },
+      } as any);
       map.addSource("crans", { type: "geojson", data: EMPTY } as any);
       map.addLayer({
         id: "crans", type: "circle", source: "crans",
@@ -181,12 +232,6 @@ export function MapView({ data, onAdd }: Props) {
           "circle-radius": ["step", ["get", "point_count"], 10, 20, 15, 100, 20, 500, 24],
           "circle-opacity": 0.85,
         },
-      } as any);
-      map.addLayer({
-        id: "gnb-cluster-count", type: "symbol", source: "gnbs",
-        filter: ["has", "point_count"],
-        layout: { "text-field": "{point_count_abbreviated}", "text-size": 11 },
-        paint: { "text-color": "#071019" },
       } as any);
       map.addLayer({
         id: "gnb-points", type: "circle", source: "gnbs",
@@ -269,8 +314,8 @@ export function MapView({ data, onAdd }: Props) {
   }, [data]);
 
   useEffect(() => {
-    overlayRef.current?.setProps({ layers: deckLayers(data, pulse, show.links) as any });
-  }, [data, pulse, show.links]);
+    overlayRef.current?.setProps({ layers: deckLayers(data, pulse, selected?.id ?? null) as any });
+  }, [data, pulse, selected]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -320,7 +365,7 @@ export function MapView({ data, onAdd }: Props) {
   }
 
   function openForm() {
-    if (!data || !data.managed_crans.length) return;
+    if (!canWrite || !data || !data.managed_crans.length) return;
     const point = clicked ?? {
       lat: mapRef.current?.getCenter().lat ?? 32.78,
       lng: mapRef.current?.getCenter().lng ?? -96.8,
@@ -363,7 +408,8 @@ export function MapView({ data, onAdd }: Props) {
             placeholder="Find gNodeB, C-RAN, NF" />
           <button type="button" className="button secondary" onClick={locate}>Locate</button>
           <button type="button" className="button primary" onClick={openForm}
-            disabled={!data?.managed_crans.length}>Add gNodeB here</button>
+            disabled={!canWrite || !data?.managed_crans.length}>Add gNodeB here</button>
+          {!canWrite && <span className="chip">read-only</span>}
           <button type="button" className="button secondary"
             onClick={() => mapRef.current?.flyTo({ center: [-98, 39], zoom: 3.2 })}>Reset view</button>
           <span className="chip">

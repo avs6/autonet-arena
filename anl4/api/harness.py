@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from anl4.api.security import local_write
+from anl4.api.security import operator_write
 from anl4.harness.conformance import adapter_for, available_adapters, run_conformance
 from anl4.harness.contract.v1 import ToolEndpoint, ToolSpec, envelope_schemas
 from anl4.harness.gateway import GatewayAuthError, Provider, ToolGateway
@@ -84,7 +84,7 @@ def list_harnesses(request: Request):
     return _registry(request).list()
 
 
-@router.post("/api/harnesses", status_code=201, dependencies=[Depends(local_write)])
+@router.post("/api/harnesses", status_code=201, dependencies=[Depends(operator_write)])
 def register_harness(payload: HarnessRequest, request: Request):
     try:
         return _registry(request).register(
@@ -112,7 +112,7 @@ def harness_conformance(name: str, request: Request):
         raise HTTPException(404, str(error)) from error
 
 
-@router.post("/api/harness/replay", dependencies=[Depends(local_write)])
+@router.post("/api/harness/replay", dependencies=[Depends(operator_write)])
 def replay(payload: ReplayRequest, request: Request):
     registry = _registry(request)
     gateway = _gateway(request)
@@ -154,7 +154,8 @@ def call_tool(tool: str, payload: dict, request: Request,
         raise HTTPException(401, str(error)) from error
 
 
-@router.post("/api/harness/incidents/{incident_id}/token")
+@router.post("/api/harness/incidents/{incident_id}/token",
+             dependencies=[Depends(operator_write)])
 def issue_token(incident_id: str, request: Request):
     assurance = getattr(request.app.state, "assurance", None)
     if assurance is None:

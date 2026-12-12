@@ -68,7 +68,7 @@ def collect(store: InventoryStore) -> dict:
     """Read one probe record per UE process, plus live Docker state."""
     driver = DockerDriver()
     try:
-        containers = driver.managed_containers()
+        containers = driver.legacy_managed_containers()
         blocks = []
         for key, container in sorted(containers.items()):
             if container.labels.get("anl4.role") != "ue":
@@ -144,7 +144,7 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
     try:
         if gnbs:
             driver.shared_core_ready()
-        containers = driver.managed_containers()
+        containers = driver.legacy_managed_containers()
         for role in ("probe", "ue", "gnb"):
             for entity_id, container in list(containers.items()):
                 if container.labels.get("anl4.role") == role and entity_id not in desired_ids:
@@ -176,7 +176,7 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
             driver.remove_container(existing)
             containers.pop(gnb.id)
             actions.append(f"removed {gnb.id} for fronthaul migration")
-        for network_name, network in driver.managed_networks().items():
+        for network_name, network in driver.legacy_managed_networks().items():
             if network_name not in desired_networks:
                 network.remove()
                 actions.append(f"removed {network_name}")
@@ -292,7 +292,7 @@ def reconcile(store: InventoryStore, batch_size: int = 20) -> dict:
                     for ue in ues_by_gnb.get(gnb.id, []):
                         store.set_deployment(ue.id, Deployment(status="failed", reason=reason))
                     actions.append(f"failed {gnb.id}: {reason}")
-        for network_name, network in driver.managed_networks().items():
+        for network_name, network in driver.legacy_managed_networks().items():
             if network_name not in desired_networks:
                 network.remove()
                 actions.append(f"removed {network_name}")

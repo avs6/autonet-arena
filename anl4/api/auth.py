@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from anl4.api.security import local_write
+from anl4.api.security import admin_write
 from anl4.auth.store import UserStore
 from anl4.harness.replay import run_replay
 
@@ -15,7 +15,7 @@ router = APIRouter()
 
 class UserRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    role: Literal["admin", "operator", "partner"]
+    role: Literal["admin", "operator", "partner", "viewer"]
     partner_id: str | None = Field(default=None, max_length=80)
 
 
@@ -44,7 +44,7 @@ def _user(request: Request, authorization: str | None):
     return user
 
 
-@router.post("/api/auth/users", dependencies=[Depends(local_write)])
+@router.post("/api/auth/users", dependencies=[Depends(admin_write)])
 def create_user(payload: UserRequest, request: Request):
     try:
         return _users(request).create(payload.name, payload.role, payload.partner_id)
