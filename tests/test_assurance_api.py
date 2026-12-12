@@ -87,6 +87,13 @@ class AssuranceApiTests(unittest.TestCase):
         self.assertEqual(declined["state"], "declined")
         self.assertEqual(self.events, [])
 
+    def test_close_incident(self):
+        incident = self._incident()
+        closed = self.client.post(f"/api/assurance/incidents/{incident['id']}/close",
+                                  headers=self.headers, json={"resolution": "done"})
+        self.assertEqual(closed.status_code, 200)
+        self.assertEqual(closed.json()["status"], "closed")
+
     def test_restore_route_is_a_certified_action(self):
         self.assertIn("restore_route", self.state.catalog.names())
         self.assertTrue(self.state.catalog.get("restore_route").certified)

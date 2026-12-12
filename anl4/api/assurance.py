@@ -46,6 +46,10 @@ class KillSwitchRequest(BaseModel):
     engage: bool
 
 
+class CloseRequest(BaseModel):
+    resolution: str = ""
+
+
 class ChaosStartRequest(BaseModel):
     seed: int = 42
     mean_interval_s: float = Field(default=5.0, gt=0)
@@ -87,6 +91,16 @@ def get_incident(incident_id: str, request: Request):
     incident = _state(request).store.get(incident_id)
     if incident is None:
         raise HTTPException(404, "Unknown incident")
+    return asdict(incident)
+
+
+@router.post("/incidents/{incident_id}/close", dependencies=[Depends(local_write)])
+def close_incident(incident_id: str, payload: CloseRequest, request: Request):
+    state = _state(request)
+    incident = state.store.close(incident_id, payload.resolution)
+    if incident is None:
+        raise HTTPException(404, "Unknown incident")
+    state.save()
     return asdict(incident)
 
 
