@@ -118,6 +118,29 @@ class OrderTests(unittest.TestCase):
         self.assertIn("resourceOrderStateChange", kinds)
         self.assertIn("resourceCreationNotification", kinds)
 
+    def test_patch_resource_updates_administrative_state(self):
+        service = TmfService(document=self.document, persist=False)
+        resource = service.update_resource("gnb-west-1", {"administrativeState": "locked"})
+        self.assertEqual(resource.administrativeState, "locked")
+        self.assertEqual(service.resource("gnb-west-1").administrativeState, "locked")
+        with self.assertRaises(ValueError):
+            service.update_resource("gnb-west-1", {"administrativeState": "broken"})
+        self.assertIsNone(service.update_resource("missing", {"administrativeState": "locked"}))
+
+    def test_patch_alarm_sets_ack_state(self):
+        class Tracker:
+            def list(self):
+                return [{"id": "inc1", "gnb_id": "gnb-west-1", "status": "detected",
+                         "opened_at": "2026-12-11T00:00:00Z", "finding": "probe failure"}]
+        service = TmfService(document=self.document, tracker=Tracker(), persist=False)
+        alarm = service.alarms()[0]
+        updated = service.update_alarm(str(alarm.id), {"ackState": "acknowledged"})
+        self.assertEqual(updated.ackState, "acknowledged")
+        self.assertEqual(service.alarm(str(alarm.id)).ackState, "acknowledged")
+        with self.assertRaises(ValueError):
+            service.update_alarm(str(alarm.id), {"ackState": "maybe"})
+        self.assertIsNone(service.update_alarm("0", {"ackState": "acknowledged"}))
+
     def test_failed_apply_marks_the_order_failed(self):
         async def publisher(event_type, payload):
             return None

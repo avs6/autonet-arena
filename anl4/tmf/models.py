@@ -51,6 +51,7 @@ class Alarm(TmfBase):
     perceivedSeverity: str = "major"
     probableCause: str = "equipmentFailure"
     state: str = "raised"
+    ackState: str = "unacknowledged"
     alarmRaisedTime: str | None = None
     alarmClearedTime: str | None = None
     alarmedObject: ResourceRef | dict | None = None

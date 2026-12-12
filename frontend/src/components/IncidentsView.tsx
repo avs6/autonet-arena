@@ -6,10 +6,12 @@ type Props = {
   refresh: () => Promise<void>;
   notify: (message: string) => void;
   canWrite: boolean;
+  userName?: string | null;
 };
 
-export function IncidentsView({ state, refresh, notify, canWrite }: Props) {
+export function IncidentsView({ state, refresh, notify, canWrite, userName }: Props) {
   if (!state) return <p className="muted">Loading incidents…</p>;
+  const actor = userName || "arena-operator";
 
   async function act(path: string, method: string, body: unknown) {
     try {
@@ -32,6 +34,12 @@ export function IncidentsView({ state, refresh, notify, canWrite }: Props) {
             <option value={3}>L3 · human approves</option>
             <option value={4}>L4 · certified auto</option>
           </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={state.autonomy.two_person}
+            onChange={event => act("/api/assurance/autonomy", "PUT",
+              { two_person: event.target.checked })} />
+          Two-person approval
         </label>
         <button type="button" className="button secondary"
           onClick={() => act("/api/assurance/kill-switch", "POST",
@@ -82,15 +90,17 @@ export function IncidentsView({ state, refresh, notify, canWrite }: Props) {
             </p>
             {proposals.map(proposal => (
               <div className="proposal" key={proposal.id}>
-                <span>{proposal.action} · {proposal.state}{proposal.detail ? ` · ${proposal.detail}` : ""}</span>
+                <span>{proposal.action} · {proposal.state}{proposal.detail ? ` · ${proposal.detail}` : ""}
+                  {state.autonomy.two_person && proposal.approvals && proposal.approvals.length > 0
+                    ? ` · approval ${proposal.approvals.length}/2` : ""}</span>
                 {proposal.state === "awaiting_approval" && canWrite && (
                   <>
                     <button type="button" className="button primary"
                       onClick={() => act(`/api/assurance/proposals/${proposal.id}/approve`,
-                        "POST", { user: "arena-operator" })}>Approve</button>
+                        "POST", { user: actor })}>Approve</button>
                     <button type="button" className="button secondary"
                       onClick={() => act(`/api/assurance/proposals/${proposal.id}/decline`,
-                        "POST", { user: "arena-operator", reason: "declined in Arena console" })}>
+                        "POST", { user: actor, reason: "declined in Arena console" })}>
                       Decline
                     </button>
                   </>

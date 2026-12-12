@@ -67,13 +67,14 @@ export type Proposal = {
   params: Record<string, any>;
   state: string;
   approved_by?: string | null;
+  approvals?: string[];
   detail?: string;
 };
 
 export type AssuranceState = {
   incidents: Incident[];
   proposals: Proposal[];
-  autonomy: { default_level: number; kill_switch: boolean };
+  autonomy: { default_level: number; kill_switch: boolean; two_person: boolean };
   chaos: { running: boolean; active: number };
   actions: string[];
 };

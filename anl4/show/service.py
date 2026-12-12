@@ -395,7 +395,7 @@ class ShowService:
                 continue
             if proposal.incident_id not in self._incident_injections:
                 continue
-            result = assurance.executor.approve(proposal.id, user)
+            result = assurance.executor.approve(proposal.id, user, policy=assurance.policy)
             approved.append({"proposal": proposal.id, "state": result.state})
         assurance.save()
         return {"approved": approved}

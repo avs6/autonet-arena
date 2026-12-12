@@ -177,6 +177,38 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(approved.approved_by, "alice")
         self.assertEqual(executor.audit.all()[-1]["outcome"], "verified")
 
+    def test_two_person_rule_needs_two_distinct_approvers(self):
+        catalog, events = self.action()
+        executor = Executor(catalog, AuditLog(), revision=lambda: 1)
+        policy = AutonomyPolicy(default_level=3, two_person=True)
+        proposal = executor.submit("inc1", "restart_gnb", {"target": "gnb-west-1"},
+                                   revision=1, policy=policy)
+        self.assertEqual(proposal.state, "awaiting_approval")
+        first = executor.approve(proposal.id, "alice", policy=policy)
+        self.assertEqual(first.state, "awaiting_approval")
+        self.assertEqual(first.approvals, ["alice"])
+        self.assertEqual(events, [])
+        with self.assertRaises(ValueError):
+            executor.approve(proposal.id, "alice", policy=policy)
+        self.assertEqual(events, [])
+        second = executor.approve(proposal.id, "bob", policy=policy)
+        self.assertEqual(second.state, "verified")
+        self.assertEqual(second.approvals, ["alice", "bob"])
+        self.assertEqual(events, ["apply", "verify"])
+        outcomes = [entry["outcome"] for entry in executor.audit.all()]
+        self.assertIn("approved (1/2)", outcomes)
+        self.assertIn("approved (2/2)", outcomes)
+
+    def test_one_person_policy_still_executes_on_the_first_approval(self):
+        catalog, events = self.action()
+        executor = Executor(catalog, AuditLog(), revision=lambda: 1)
+        policy = AutonomyPolicy(default_level=3)
+        proposal = executor.submit("inc1", "restart_gnb", {"target": "gnb-west-1"},
+                                   revision=1, policy=policy)
+        approved = executor.approve(proposal.id, "alice", policy=policy)
+        self.assertEqual(approved.state, "verified")
+        self.assertEqual(approved.approvals, ["alice"])
+
     def test_l4_auto_executes_only_certified_actions(self):
         catalog, events = self.action(certified=True)
         executor = Executor(catalog, revision=lambda: 1)

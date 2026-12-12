@@ -247,6 +247,8 @@ class TmfService:
         self.orders: dict[str, dict] = {}
         self.hubs: dict[str, dict] = {}
         self.problem_updates: dict[str, dict] = {}
+        self.admin_states: dict[str, str] = {}
+        self.alarm_updates: dict[str, dict] = {}
         self._lock = asyncio.Lock()
         if self.persist:
             self._load_state()
@@ -271,6 +273,9 @@ class TmfService:
         self.hubs = data.get("hubs", {})
         for hub in self.hubs.values():
             hub.pop("href", None)
+        self.problem_updates = data.get("problem_updates", {})
+        self.admin_states = data.get("admin_states", {})
+        self.alarm_updates = data.get("alarm_updates", {})
         changed = False
         for order in self.orders.values():
             if order.get("state") in {"acknowledged", "inProgress"}:
@@ -289,8 +294,12 @@ class TmfService:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         path = self._state_path()
         pending = path.with_suffix(".tmp")
-        pending.write_text(json.dumps({"orders": self.orders, "hubs": self.hubs},
-                                      indent=2, default=str), encoding="utf-8")
+        pending.write_text(json.dumps(
+            {"orders": self.orders, "hubs": self.hubs,
+             "problem_updates": self.problem_updates,
+             "admin_states": self.admin_states,
+             "alarm_updates": self.alarm_updates},
+            indent=2, default=str), encoding="utf-8")
         pending.replace(path)
 
     def _load_document(self) -> InventoryDocument:
@@ -348,10 +357,32 @@ class TmfService:
         }
 
     def resources(self) -> list[Resource]:
-        return resources_from(self._load_document())
+        resources = resources_from(self._load_document())
+        for resource in resources:
+            state = self.admin_states.get(resource.id)
+            if state:
+                resource.administrativeState = state
+        return resources
 
     def resource(self, entity_id: str):
         return next((item for item in self.resources() if item.id == entity_id), None)
+
+    def update_resource(self, resource_id: str, patch: dict):
+        resource = self.resource(resource_id)
+        if resource is None:
+            return None
+        allowed = {key: value for key, value in patch.items()
+                   if key in {"administrativeState", "operationalState", "name",
+                              "description"}}
+        if "administrativeState" in allowed and allowed["administrativeState"] not in {
+                "locked", "unlocked", "shutdown"}:
+            raise ValueError("administrativeState must be locked, unlocked or shutdown")
+        for key, value in allowed.items():
+            if key == "administrativeState":
+                self.admin_states[resource_id] = value
+            setattr(resource, key, value)
+        self._persist()
+        return resource
 
     def incidents(self) -> list[dict]:
         if self.tracker is None:
@@ -359,7 +390,26 @@ class TmfService:
         return self.tracker.list()
 
     def alarms(self) -> list[Alarm]:
-        return alarms_from(self.incidents())
+        alarms = alarms_from(self.incidents())
+        for alarm in alarms:
+            update = self.alarm_updates.get(str(alarm.id))
+            if update:
+                for key, value in update.items():
+                    setattr(alarm, key, value)
+        return alarms
+
+    def update_alarm(self, alarm_id: str, patch: dict):
+        alarm = self.alarm(alarm_id)
+        if alarm is None:
+            return None
+        allowed = {key: value for key, value in patch.items()
+                   if key in {"ackState", "comment", "ackUserId"}}
+        if "ackState" in allowed and allowed["ackState"] not in {
+                "acknowledged", "unacknowledged"}:
+            raise ValueError("ackState must be acknowledged or unacknowledged")
+        self.alarm_updates.setdefault(str(alarm.id), {}).update(allowed)
+        self._persist()
+        return self.alarm(alarm_id)
 
     def alarm(self, alarm_id: str):
         return next((item for item in self.alarms() if str(item.id) == str(alarm_id)), None)

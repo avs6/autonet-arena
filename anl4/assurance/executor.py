@@ -39,6 +39,7 @@ class Proposal:
     state: str = "proposed"
     created_at: str = field(default_factory=_now)
     approved_by: str | None = None
+    approvals: list[str] = field(default_factory=list)
     executed_at: str | None = None
     detail: str = ""
 
@@ -71,10 +72,11 @@ class AuditLog:
 
 class AutonomyPolicy:
     def __init__(self, default_level: int = 3, levels: dict[str, int] | None = None,
-                 kill_switch: bool = False):
+                 kill_switch: bool = False, two_person: bool = False):
         self.default_level = default_level
         self.levels = dict(levels or {})
         self.kill_switch = kill_switch
+        self.two_person = two_person
 
     def level_for(self, scenario: str | None = None, fault_class: str | None = None,
                   region: str | None = None) -> int:
@@ -140,13 +142,23 @@ class Executor:
         proposal.state = "awaiting_approval"
         return proposal
 
-    def approve(self, proposal_id: str, user: str) -> Proposal:
+    def approve(self, proposal_id: str, user: str, *, policy=None) -> Proposal:
         proposal = self.proposals[proposal_id]
         if proposal.state != "awaiting_approval":
             return proposal
+        if user in proposal.approvals:
+            raise ValueError("A second, distinct approver is required")
+        proposal.approvals.append(user)
         proposal.approved_by = user
+        two_person = bool(policy is not None and getattr(policy, "two_person", False))
+        if two_person and len(proposal.approvals) < 2:
+            proposal.detail = (f"First approval by {user}; a second approver is required.")
+            self.audit.record(actor=user, action=proposal.action, proposal=proposal.id,
+                              incident=proposal.incident_id, outcome="approved (1/2)")
+            return proposal
         self.audit.record(actor=user, action=proposal.action, proposal=proposal.id,
-                          incident=proposal.incident_id, outcome="approved")
+                          incident=proposal.incident_id,
+                          outcome="approved (2/2)" if two_person else "approved")
         return self._execute(proposal, actor=user)
 
     def decline(self, proposal_id: str, user: str, reason: str = "") -> Proposal:

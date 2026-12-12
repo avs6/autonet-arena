@@ -180,7 +180,7 @@ export default function App() {
       <main className="content">
         {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} />}
         {tab === "incidents" && (
-          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite} />
+          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite} userName={user?.name ?? null} />
         )}
         {tab === "deployments" && (
           <DeploymentsView managed={managed} refresh={loadManaged} notify={setNotice} canWrite={canWrite} />

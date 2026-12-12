@@ -56,6 +56,17 @@ def get_resource(resource_id: str, request: Request, response: Response):
     return resource
 
 
+@router.patch("/tmf-api/resourceInventoryManagement/v4/resource/{resource_id}")
+def patch_resource(resource_id: str, payload: dict, request: Request):
+    try:
+        resource = _run(request).update_resource(resource_id, payload)
+    except ValueError as error_detail:
+        error(422, "INVALID_RESOURCE", str(error_detail), resource_id)
+    if resource is None:
+        error(404, "RESOURCE_NOT_FOUND", "Resource not found", resource_id)
+    return resource
+
+
 @router.get("/tmf-api/alarmManagement/v4/alarm")
 def list_alarms(request: Request, response: Response, offset: int = 0,
                 limit: int = Query(default=20, ge=1, le=100), fields: str | None = None,
@@ -67,6 +78,17 @@ def list_alarms(request: Request, response: Response, offset: int = 0,
 @router.get("/tmf-api/alarmManagement/v4/alarm/{alarm_id}")
 def get_alarm(alarm_id: str, request: Request):
     alarm = _run(request).alarm(alarm_id)
+    if alarm is None:
+        error(404, "ALARM_NOT_FOUND", "Alarm not found", alarm_id)
+    return alarm
+
+
+@router.patch("/tmf-api/alarmManagement/v4/alarm/{alarm_id}")
+def patch_alarm(alarm_id: str, payload: dict, request: Request):
+    try:
+        alarm = _run(request).update_alarm(alarm_id, payload)
+    except ValueError as error_detail:
+        error(422, "INVALID_ALARM", str(error_detail), alarm_id)
     if alarm is None:
         error(404, "ALARM_NOT_FOUND", "Alarm not found", alarm_id)
     return alarm

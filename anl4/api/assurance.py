@@ -40,6 +40,7 @@ class AutonomyRequest(BaseModel):
     default_level: int | None = Field(default=None, ge=0, le=5)
     levels: dict[str, int] | None = None
     kill_switch: bool | None = None
+    two_person: bool | None = None
 
 
 class KillSwitchRequest(BaseModel):
@@ -73,7 +74,8 @@ def state_view(request: Request):
         "proposals": [asdict(proposal) for proposal in state.executor.proposals.values()],
         "autonomy": {"default_level": state.policy.default_level,
                      "levels": state.policy.levels,
-                     "kill_switch": state.policy.kill_switch},
+                     "kill_switch": state.policy.kill_switch,
+                     "two_person": state.policy.two_person},
         "actions": state.catalog.names(),
         "chaos": {"running": state.chaos_running(),
                   "active": len(state.scheduler.active()),
@@ -140,7 +142,10 @@ def approve_proposal(proposal_id: str, payload: DecisionRequest, request: Reques
     state = _state(request)
     if proposal_id not in state.executor.proposals:
         raise HTTPException(404, "Unknown proposal")
-    result = asdict(state.executor.approve(proposal_id, payload.user))
+    try:
+        result = asdict(state.executor.approve(proposal_id, payload.user, policy=state.policy))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
     state.save()
     return result
 
@@ -170,9 +175,11 @@ def update_autonomy(payload: AutonomyRequest, request: Request):
             state.policy.set_level(key, level)
     if payload.kill_switch is not None:
         state.policy.kill_switch = payload.kill_switch
+    if payload.two_person is not None:
+        state.policy.two_person = payload.two_person
     state.save()
     return {"default_level": state.policy.default_level, "levels": state.policy.levels,
-            "kill_switch": state.policy.kill_switch}
+            "kill_switch": state.policy.kill_switch, "two_person": state.policy.two_person}
 
 
 @router.post("/kill-switch", dependencies=[Depends(operator_write)])
