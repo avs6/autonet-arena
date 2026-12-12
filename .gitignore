@@ -5,3 +5,5 @@ __pycache__/
 .anl4-runtime/
 .console-settings.tmp
 profiles/onprem.yaml
+frontend/node_modules/
+frontend/.vite/

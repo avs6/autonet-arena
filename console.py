@@ -43,6 +43,7 @@ from anl4.api.assurance import router as assurance_router
 from anl4.api.auth import router as auth_router, setup_auth
 from anl4.api.harness import router as harness_router, setup_harness
 from anl4.api.managed import router as managed_router
+from anl4.api.map import router as map_router
 from anl4.assurance.incidents import Symptom
 from anl4.assurance.state import AssuranceState
 from anl4.tmf import TmfService, router as tmf_router
@@ -603,8 +604,12 @@ app.include_router(live_router)
 app.include_router(lab_profiles_router)
 app.include_router(fault_scenarios_router)
 app.include_router(managed_router)
+app.include_router(map_router)
 app.include_router(assurance_router)
 app.include_router(harness_router)
 app.include_router(auth_router)
 app.include_router(tmf_router)
+ARENA_DIST = ROOT / "frontend" / "dist"
+if ARENA_DIST.exists():
+    app.mount("/app", StaticFiles(directory=ARENA_DIST, html=True), name="arena")
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

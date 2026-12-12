@@ -17,8 +17,8 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 - Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is complete for the single-region managed lab**: the managed fault-scenario runner and **35 scenarios over 22 mechanisms**, the seeded chaos scheduler + answer key over all 22 catalog mechanisms, LCA symptom correlator + multi-incident store, executor with verification/rollback, L3/L4 policy + kill switch, audit, evaluation and the console assurance panel. The exit criteria pass end to end via `deploy/m4_acceptance.py`. Multi-region live correlation is deferred to the scale-out milestone (D20); the TM Forum CTK belongs to M3.
 - Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run; milestone 5 is in progress.
-- Milestone **5 is in progress**: harness contract v1, a read-only HTTP + MCP tool gateway with per-incident scope/budget/expiry, a deterministic `rules` adapter that passes the conformance kit, and contract/conformance endpoints. Remote adapters, registry/picker, A/B replay, the partner portal and the `deepagents` v1 wrapper remain. Milestones 6–13 have not started.
-- **Unit tests: 137 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- Milestone **5 is complete to its core scope**: harness contract v1, the HTTP + MCP tool gateway, `rules`/`deepagents`/`remote` adapters, registry, A/B replay, run ledger, users/roles and the partner portal. The live investigation still uses the v0 Deep Agents path; wiring the picker and push events remain. Milestone **6 is in progress**: a React/Vite console at `/app/` with a US map, clustered gNodeBs, click-to-add through TMF652 and incident/deployment/harness/inventory tabs. PMTiles/flow animation, roles and national-size performance remain. Milestones 7–13 have not started.
+- **Unit tests: 138 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -206,7 +206,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | 3 TM Forum tier 1 | 🚧 partial: live tier-1 facade (639/642/656/652/688 + 634/673/675, TMF630); console managed edits now use TMF652; CTK pending |
 | 4 Faults/chaos/assurance/L3-L4 | ✅ **complete for the single-region lab**: all 22 mechanisms, assurance core/API, L3/L4, scorecards, persistence, production rollback, probe correlation; `deploy/m4_acceptance.py` passes. Multi-region live is deferred to scale (D20); CTK is M3. |
 | 5 Harness + partner portal | ✅ core complete: contract v1, HTTP+MCP gateway, `rules`/`deepagents`/`remote` adapters, registry, A/B replay, partner portal + users/roles. Remaining: wire the live investigation to the registry picker; push event streaming. |
-| 6 React console + US map | not started |
+| 6 React console + US map | 🚧 partial: React/Vite console at `/app` with MapLibre US map, clustered gNodeBs, C-RAN drill-down, click-to-add via TMF652, incidents/deployments/harnesses/inventory, live probe header. Remaining: PMTiles/deck.gl animation, role-gated views, measured 60 fps at national size. |
 | 7 Expo show app | not started |
 | 8 On-prem scale-out | not started |
 | 9 Data platform | not started |
@@ -485,6 +485,13 @@ React/TS/Vite workspace with shared map/theme/API packages; PMTiles basemap; map
 
 **Exit:** click to add a gNodeB → TMF652 order → it comes up and attaches UEs on the map; every area works with roles; 60 fps at national inventory size on target hardware.
 
+**Status 2026-12-11 — React console + US map (partial):**
+`frontend/` is a Vite + React + TypeScript workspace. `frontend/dist` is served at `/app/`; `GET /api/map` merges the managed inventory and the desired inventory with live probe health. MapLibre draws `us-atlas` state outlines, clustered gNodeBs, C-RANs with status and a drill-down panel. Clicking the map and choosing **Add gNodeB here** submits a TMF652 order; the map refreshes while it runs. Tabs cover Map, Incidents (with approvals/autonomy/kill switch/chaos), Deployments, Harnesses (registry/conformance/A-B replay) and Inventory; the header follows `/ws/live` counts.
+
+**Live evidence:** `/app/` and its JS asset returned 200; a map-style add order for `map-demo-1` completed and appeared on the map at the C-RAN location (`32.849, -96.970`, source managed); a delete order removed it. 138 unit tests pass.
+
+**Remaining:** PMTiles basemap and deck.gl flow/evidence animation, role-gated views, measured 60 fps at national inventory size, and parity for the settings/lab/fault panels (linked to `/config.html`).
+
 ### 5.7 Phase 6 — Milestone 7, expo show app (target: 2–3 weeks)
 
 `/show` + `/show/director`; scenes; storyline engine and first four storylines; harness race; L3-vs-L4 scene; recording and seamless replay; offline packaging; hot standby.
@@ -629,3 +636,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | **M4 closed.** `deploy/m4_acceptance.py` passes the exit criteria end to end: two concurrent incidents, L3 approval, L4 auto, production rollback, kill switch, `action_correct` scorecards, lab 8/8. Added an incident-close endpoint for clean test state. 122 unit tests pass. Multi-region live deferred to scale; CTK is M3. |
 | 2026-12-11 | M5 started: contract v1 schemas, read-only HTTP + MCP tool gateway with scope/budget/expiry, deterministic `rules` adapter passing the conformance kit, contract/conformance/token endpoints. Live smoke passed; 130 unit tests pass. |
 | 2026-12-11 | M5 core complete: `deepagents` v1 fallback, remote adapter, persistent registry, A/B replay + run ledger, users/roles, partner portal and own-runs-only API, console harness/replay panel. Live replay rules vs deepagents both diagnosed with agreement; partner isolation verified. 137 unit tests pass. |
+| 2026-12-11 | M6 started: React/Vite console at `/app/`, `/api/map` feed, MapLibre US map with clustered gNodeBs and C-RAN drill-down, click-to-add via TMF652, incident/deployment/harness/inventory tabs, live probe header. Live add/delete appeared on the map. 138 unit tests pass. PMTiles/flow animation, roles and national-size performance remain. |

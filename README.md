@@ -160,6 +160,20 @@ The console serves the plug-and-play harness contract and a read-only tool gatew
 
 Tools are `list_resources`, `get_resource`, `get_incident` and `check_probe`. Every call is scope- and budget-checked, expires with the token, and returns one `ToolResult` envelope — `ok`, `not_found`, `unavailable`, `timeout`, `out_of_scope` or `budget_exhausted`. The deterministic `rules` adapter passes the conformance kit (gNodeB fault, route loss, ambiguous evidence); `deepagents` passes through the same kit with its rules fallback; a registered remote harness is validated through the same contract. The operator console has a harness registry and A/B replay panel, and `/partner.html` is the partner portal. The primary live incident investigation still uses the v0 Deep Agents path; switching it to the registry picker is the remaining integration.
 
+## Arena console (React + US map)
+
+The React/Vite console is served at `/app/` from the committed `frontend/dist`. Rebuild it with:
+
+```sh
+cd frontend
+npm install
+npm run build
+```
+
+MapLibre renders the bundled `us-atlas` state outlines (no tile server), clustered gNodeBs, C-RANs with live probe health and a drill-down panel. Click the map, then **Add gNodeB here**; the form sends a TMF652 order and the map refreshes when the gNodeB comes up. Tabs are Map, Incidents, Deployments, Harnesses and Inventory; the header follows `/ws/live` probe counts, and Configuration and the partner portal are linked. The classic console remains at `/`.
+
+Remaining M6: PMTiles/deck.gl basemap and flow animation, role-gated views, and a measured 60 fps run at national inventory size.
+
 ## Start the browser console
 
 Ensure Ollama is running and `qwen3.5:9b` is available. To use another model or a different local Ollama address, set `ANL4_MODEL` or `ANL4_OLLAMA_URL` before launching the console.
