@@ -23,6 +23,7 @@ await page.waitForTimeout(2500);
 
 const tabs = [
   ["topology", "Topology"],
+  ["services", "Services"],
   ["map", "US map"],
   ["incidents", "Incidents"],
   ["deployments", "Deployments"],

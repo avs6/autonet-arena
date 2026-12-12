@@ -213,7 +213,7 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       for (const gnb of gnbs) {
         const element = document.createElement("div");
         element.className = `map-node-label gnb ${gnb.status ?? ""}`;
-        element.innerHTML = `<b>${gnb.id}</b><span>${gnb.ues ?? 0} UEs</span>`;
+        element.textContent = `${gnb.name.replace(" gNodeB", "")} · ${gnb.ues ?? 0} UEs`;
         labelMarkers.current.push(new Marker({ element, anchor: "bottom", offset: [0, -10] })
           .setLngLat(positions.get(gnb.id) ?? [gnb.lon, gnb.lat]).addTo(map));
       }
@@ -221,7 +221,7 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       for (const cran of crans) {
         const element = document.createElement("div");
         element.className = "map-node-label cran";
-        element.textContent = `${cran.id} · ${cran.healthy ?? 0}/${cran.expected ?? 0}`;
+        element.textContent = `${cran.name} · ${cran.healthy ?? 0}/${cran.expected ?? 0}`;
         labelMarkers.current.push(new Marker({ element, anchor: "bottom", offset: [0, -12] })
           .setLngLat(positions.get(cran.id) ?? [cran.lon, cran.lat]).addTo(map));
       }
@@ -553,10 +553,11 @@ export function MapView({ data, onAdd, canWrite }: Props) {
             <button type="button" key={cran.id}
               className={selected?.id === cran.id ? "cran-item active" : "cran-item"}
               onClick={() => selectCran(cran)}>
-              <span className="cran-item-name">{cran.id}</span>
+              <span className="cran-item-name">{cran.name}</span>
               <span className={`tag ${cran.status ?? "pending"}`}>{cran.status ?? "pending"}</span>
               <span className="muted small">
-                {cran.healthy ?? 0}/{cran.expected ?? 0} probes · {cran.ues ?? 0} UEs
+                <span className="mono">{cran.id}</span> · {cran.healthy ?? 0}/{cran.expected ?? 0} probes
+                · {cran.ues ?? 0} UEs
               </span>
             </button>
           ))}
@@ -565,10 +566,10 @@ export function MapView({ data, onAdd, canWrite }: Props) {
 
         {selected && (
           <div className="map-selected">
-            <h2 className="aside-title">{selected.id}</h2>
+            <h2 className="aside-title">{selected.name}</h2>
             <p className="muted small">
-              {selected.healthy ?? 0}/{selected.expected ?? 0} probes · {selected.ues ?? 0} UEs
-              · {selectedChildren.length} gNodeBs
+              <span className="mono">{selected.id}</span> · {selected.healthy ?? 0}/{selected.expected ?? 0} probes
+              · {selected.ues ?? 0} UEs · {selectedChildren.length} gNodeBs
             </p>
             <div className="selected-gnbs">
               {selectedChildren.map(gnb => (

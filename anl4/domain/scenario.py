@@ -234,6 +234,11 @@ def generate(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
 # ues.count (6-10) is split 3/3/2 for 8, 2/2/2 for 6, 4/3/3 for 10.
 GNB_LAYOUT = (("west-1", "cran-west", 1), ("west-2", "cran-west", 2), ("east-1", "cran-east", 3))
 MANAGED_CRANS = {"cran-west": 1, "cran-east": 2}
+# Display names follow the Dallas-area locations the coordinates fall in; the
+# stable ids (cran-west, gnb-west-1, ...) are what the deployer and TMF use.
+CRAN_NAMES = {"cran-west": "Farmers Branch C-RAN", "cran-east": "Las Colinas C-RAN"}
+GNB_NAMES = {"west-1": "Farmers Branch gNodeB", "west-2": "Addison gNodeB",
+             "east-1": "Irving gNodeB"}
 # One reserved 100-IMSI range per gNodeB, so appending UEs keeps the block
 # contiguous and never renumbers an existing subscriber.
 IMSI_RANGES = {"west-1": 999700001000100, "west-2": 999700001000200, "east-1": 999700001000300}
@@ -263,7 +268,7 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
         upf_ids.append(upf_id)
         edge_id = f"edge-{cran_id}"
         entities.extend([
-            CranSite(id=cran_id, name=f"{cran_id} C-RAN", region_id="region-lab",
+            CranSite(id=cran_id, name=CRAN_NAMES[cran_id], region_id="region-lab",
                      core_site_id="core-lab", tac=tac, location=cran_locations[cran_id]),
             Link(id=f"link-backhaul-{cran_id}", name=f"{cran_id} backhaul", a=cran_id,
                  b="core-lab", link_type="backhaul"),
@@ -293,11 +298,12 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
         site_location = nearby(cran_locations[cran_id], 2.0, rng, min_radius_km=0.4)
         imsis = [str(IMSI_RANGES[key] + offset) for offset in range(count)]
         entities.extend([
-            CellSite(id=site_id, name=f"{key} cell site", cran_site_id=cran_id,
-                     location=site_location),
-            GNodeB(id=gnb_id, name=f"{key} gNodeB", cell_site_id=site_id, cu_site_id=cran_id,
+            CellSite(id=site_id, name=f"{GNB_NAMES[key].replace(' gNodeB', '')} cell site",
+                     cran_site_id=cran_id, location=site_location),
+            GNodeB(id=gnb_id, name=GNB_NAMES[key], cell_site_id=site_id, cu_site_id=cran_id,
                    gnb_id=numeric, plmn="99970", tac=tac, location=site_location),
-            Cell(id=f"cell-{key}", name=f"{key} cell", gnb_id=gnb_id, nci=numeric << 4, tac=tac),
+            Cell(id=f"cell-{key}", name=f"{GNB_NAMES[key].replace(' gNodeB', '')} cell",
+                 gnb_id=gnb_id, nci=numeric << 4, tac=tac),
             Link(id=f"link-fh-{key}", name=f"{key} fronthaul", a=site_id, b=cran_id,
                  link_type="fronthaul"),
             Link(id=f"link-n2-{key}", name=f"{key} N2", a=gnb_id, b="nf-amf", link_type="N2"),

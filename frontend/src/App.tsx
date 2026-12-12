@@ -3,6 +3,7 @@ import { api } from "./api";
 import { getToken, setToken } from "./auth";
 import { MapView } from "./components/MapView";
 import { TopologyView } from "./components/TopologyView";
+import { ServicesView } from "./components/ServicesView";
 import { IncidentsView } from "./components/IncidentsView";
 import { DeploymentsView } from "./components/DeploymentsView";
 import { HarnessesView } from "./components/HarnessesView";
@@ -11,6 +12,7 @@ import type { AssuranceState, Harness, MapData, ManagedStatus } from "./types";
 
 const TABS = [
   ["topology", "Topology"],
+  ["services", "Services"],
   ["map", "US map"],
   ["incidents", "Incidents"],
   ["deployments", "Deployments"],
@@ -180,6 +182,7 @@ export default function App() {
       </header>
       <main className="content">
         {tab === "topology" && <TopologyView data={mapData} assurance={assurance} />}
+        {tab === "services" && <ServicesView data={mapData} />}
         {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} />}
         {tab === "incidents" && (
           <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite} userName={user?.name ?? null} />

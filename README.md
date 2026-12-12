@@ -199,9 +199,11 @@ npm install
 npm run build
 ```
 
-The default **Topology** tab shows the managed network end to end: the 5G core with its network functions, each C-RAN with its UPF and edge app, every gNodeB with live probe counts, and every UE as a chip with its IMSI tail and tunnel address. Faulted gNodeBs and their UEs turn red as the probes fail.
+The default **Topology** tab shows the managed network end to end: the 5G core with its network functions, each C-RAN with its UPF and edge app, every gNodeB with live probe counts, and every UE as a chip with its IMSI tail and tunnel address. Faulted gNodeBs and their UEs turn red as the probes fail. Display names follow the Dallas-area coordinates (Farmers Branch, Addison, Irving, Las Colinas); the stable IDs (`cran-west`, `gnb-west-1`, …) are unchanged.
 
-Tabs are Topology, US map, Incidents, Deployments, Harnesses, Inventory and Configuration. **Deployments** lists the managed stack with a UE table per gNodeB. **Inventory** includes UEs and UE blocks, human-readable kinds and parent links. The **US map** is street level for the managed lab: each gNodeB is a labelled green dot and every UE a blue dot at its inventory coordinate, with click popups (IMSI, tunnel, state); national feeds fall back to C-RAN markers. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
+The **Services** tab is the animated flow: one lane per site with its gNodeBs and UEs, N3 to the UPF, N6 to the edge app and the HTTP probe, with packets moving along each user-plane path. A fault turns the lane red and the control-plane strip (N2/N4 to AMF and SMF) stays independent.
+
+Tabs are Topology, Services, US map, Incidents, Deployments, Harnesses, Inventory and Configuration. **Deployments** lists the managed stack with a UE table per gNodeB. **Inventory** includes UEs and UE blocks, human-readable kinds and parent links. The **US map** is street level for the managed lab: each gNodeB is a labelled green dot and every UE a blue dot at its inventory coordinate, with click popups (IMSI, tunnel, state); national feeds fall back to C-RAN markers. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
 
 **Data:** `/api/ues` reads the saved managed deployment when one exists (falling back to the legacy Compose inventory otherwise), and `/api/map` carries `ue`/`ue_block` entities plus per-gNodeB health from the managed sample, so the console no longer depends on the removed Compose lab.
 

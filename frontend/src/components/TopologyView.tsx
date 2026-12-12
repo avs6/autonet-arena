@@ -25,7 +25,8 @@ function GnbRow({ gnb, ues }: { gnb: MapEntity; ues: MapEntity[] }) {
     <div className={`gnb-block ${gnb.status ?? "pending"}`}>
       <div className="gnb-head">
         {dot(gnb.status)}
-        <strong>{gnb.id}</strong>
+        <strong>{gnb.name}</strong>
+        <span className="mono muted small">{gnb.id}</span>
         <span className="gnb-meta">
           {gnb.healthy ?? 0}/{gnb.expected ?? 0} probes · {ues.length} UEs
         </span>
@@ -116,7 +117,8 @@ export function TopologyView({ data, assurance }: Props) {
                   <div>
                     <div className="cran-title">
                       {dot(cran.status)}
-                      <h2>{cran.id}</h2>
+                      <h2>{cran.name}</h2>
+                      <span className="mono muted small">{cran.id}</span>
                     </div>
                     <p className="muted small">
                       {cran.healthy ?? 0}/{cran.expected ?? 0} probes · {cranUes.length} UEs
