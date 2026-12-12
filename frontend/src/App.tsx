@@ -8,6 +8,7 @@ import { IncidentsView } from "./components/IncidentsView";
 import { DeploymentsView } from "./components/DeploymentsView";
 import { HarnessesView } from "./components/HarnessesView";
 import { InventoryView } from "./components/InventoryView";
+import { FaultDrawer } from "./components/FaultDrawer";
 import type {
   AssuranceState, Fault, FaultTarget, Harness, MapData, ManagedStatus,
 } from "./types";
@@ -37,6 +38,13 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [draft, setDraft] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const [drawerTarget, setDrawerTarget] = useState<string | null>(null);
+
+  function openFaultDrawer(target?: string) {
+    setDrawerTarget(target ?? null);
+    setDrawer(true);
+  }
 
   const loadMap = useCallback(async () => {
     try {
@@ -74,6 +82,10 @@ export default function App() {
   const names = useMemo(() => Object.fromEntries(
     (mapData?.entities ?? []).map(entity => [entity.id, entity.name]),
   ), [mapData]);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadAssurance(), loadMap(), loadManaged()]);
+  }, [loadAssurance, loadMap, loadManaged]);
 
   const faultTargets = useMemo<FaultTarget[]>(() => {
     const entities = (mapData?.entities ?? [])
@@ -185,6 +197,11 @@ export default function App() {
             {probes ? `${probes.probes_ok}/${probes.ues} probes` : "connecting"}
           </span>
           <span className="chip">{user ? `${user.name} · ${user.role}` : "local operator"}</span>
+          {canWrite && (
+            <button type="button" className="button primary" onClick={() => openFaultDrawer()}>
+              Inject fault{assurance?.injections?.length ? ` (${assurance.injections.length})` : ""}
+            </button>
+          )}
           {user ? (
             <button type="button" className="button secondary" onClick={signOut}>Sign out</button>
           ) : (
@@ -203,12 +220,12 @@ export default function App() {
         )}
       </header>
       <main className="content">
-        {tab === "topology" && <TopologyView data={mapData} assurance={assurance} />}
-        {tab === "services" && <ServicesView data={mapData} />}
-        {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} />}
+        {tab === "topology" && <TopologyView data={mapData} assurance={assurance} onFault={openFaultDrawer} />}
+        {tab === "services" && <ServicesView data={mapData} onFault={openFaultDrawer} />}
+        {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} onFault={openFaultDrawer} />}
         {tab === "incidents" && (
           <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite}
-            userName={user?.name ?? null} faults={faults} targets={faultTargets} names={names} />
+            userName={user?.name ?? null} names={names} />
         )}
         {tab === "deployments" && (
           <DeploymentsView managed={managed} refresh={loadManaged} notify={setNotice} canWrite={canWrite} />
@@ -223,6 +240,9 @@ export default function App() {
         )}
         {notice && <p className="notice">{notice}</p>}
       </main>
+      <FaultDrawer open={drawer} onClose={() => setDrawer(false)} state={assurance}
+        faults={faults} targets={faultTargets} names={names} canWrite={canWrite}
+        notify={setNotice} refresh={refreshAll} presetTarget={drawerTarget} />
     </div>
   );
 }

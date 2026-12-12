@@ -1,6 +1,7 @@
 import type { AssuranceState, MapData, MapEntity } from "../types";
 
-type Props = { data: MapData | null; assurance?: AssuranceState | null };
+type Props = { data: MapData | null; assurance?: AssuranceState | null;
+              onFault?: (targetId: string) => void };
 
 function dot(status?: string) {
   return <span className={`status-dot ${status ?? "pending"}`} />;
@@ -20,9 +21,12 @@ function ueChips(ues: MapEntity[]) {
   );
 }
 
-function GnbRow({ gnb, ues }: { gnb: MapEntity; ues: MapEntity[] }) {
+function GnbRow({ gnb, ues, onFault }: { gnb: MapEntity; ues: MapEntity[];
+                                          onFault?: (targetId: string) => void }) {
   return (
-    <div className={`gnb-block ${gnb.status ?? "pending"}`}>
+    <div className={`gnb-block clickable ${gnb.status ?? "pending"}`}
+      onClick={() => onFault?.(gnb.id)}
+      title="Click to inject a fault on this gNodeB">
       <div className="gnb-head">
         {dot(gnb.status)}
         <strong>{gnb.name}</strong>
@@ -36,7 +40,7 @@ function GnbRow({ gnb, ues }: { gnb: MapEntity; ues: MapEntity[] }) {
   );
 }
 
-export function TopologyView({ data, assurance }: Props) {
+export function TopologyView({ data, assurance, onFault }: Props) {
   if (!data) return <p className="muted">Loading the network…</p>;
   const region = data.entities.find(entity => entity.kind === "region");
   const core = data.entities.find(entity => entity.kind === "core_site");
@@ -129,11 +133,13 @@ export function TopologyView({ data, assurance }: Props) {
                   <span className={`pill ${cran.status ?? "pending"}`}>
                     {cran.status ?? "pending"}
                   </span>
+                  <button type="button" className="button secondary small-button"
+                    onClick={() => onFault?.(cran.id)}>Inject</button>
                 </header>
                 <div className="gnb-list">
                   {children.map(gnb => (
                     <GnbRow key={gnb.id} gnb={gnb}
-                      ues={ues.filter(ue => ue.gnb === gnb.id)} />
+                      ues={ues.filter(ue => ue.gnb === gnb.id)} onFault={onFault} />
                   ))}
                   {children.length === 0 && <p className="muted small">No gNodeBs.</p>}
                 </div>

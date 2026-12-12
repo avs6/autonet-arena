@@ -109,6 +109,7 @@ export type AssuranceState = {
     active: number;
     injections?: { id: string; fault: string; target: string; cleared_at?: string | null }[];
   };
+  injections: Injection[];
   actions: string[];
 };
 
@@ -127,6 +128,15 @@ export type Harness = {
   description?: string;
   enabled?: boolean;
   owner?: string | null;
+};
+
+export type Injection = {
+  id: string;
+  fault: string;
+  target: string;
+  incident: string;
+  applied_at: string;
+  ttl_s?: number | null;
 };
 
 export type Fault = {

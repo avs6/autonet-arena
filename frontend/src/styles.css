@@ -555,6 +555,71 @@ input:focus, select:focus { border-color: #33506b; }
   font-size: 12px;
 }
 
+/* fault drawer ----------------------------------------------------------- */
+.clickable { cursor: pointer; }
+.gnb-block.clickable:hover { border-color: #3f6a8f; background: rgba(255, 255, 255, 0.03); }
+.svc-gnb.clickable { cursor: pointer; }
+.svc-gnb.clickable:hover rect { stroke: var(--accent); }
+.small-button { padding: 4px 9px; font-size: 11.5px; }
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(4, 8, 14, 0.55);
+  backdrop-filter: blur(2px);
+}
+.fault-drawer {
+  width: min(470px, 94vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  overflow: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.55);
+}
+.drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.drawer-head h2 { font-size: 18px; }
+.drawer-head p { margin: 4px 0 0; }
+.drawer-section { display: flex; flex-direction: column; gap: 8px; }
+.drawer-section select { width: 100%; }
+.drawer-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; }
+.drawer-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.drawer-row .drawer-label { margin-bottom: 8px; }
+.fault-options { display: grid; gap: 6px; max-height: 38vh; overflow: auto; padding-right: 4px; }
+.fault-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0b1522;
+  color: var(--ink);
+  cursor: pointer;
+}
+.fault-option:hover { border-color: #33506b; }
+.fault-option.active { border-color: var(--accent); background: rgba(139, 212, 80, 0.08); }
+.active-faults { display: flex; flex-direction: column; gap: 6px; }
+.active-fault {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 92, 92, 0.35);
+  background: rgba(255, 92, 92, 0.06);
+  border-radius: 9px;
+}
+.active-fault strong { color: #ffd6d6; }
+.drawer-foot { margin-top: auto; }
+
 /* services --------------------------------------------------------------- */
 .services { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .services-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }

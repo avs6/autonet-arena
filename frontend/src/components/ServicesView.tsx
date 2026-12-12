@@ -3,16 +3,17 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Fleet, MapData, MapEntity } from "../types";
 
-type Props = { data: MapData | null };
+type Props = { data: MapData | null; onFault?: (targetId: string) => void };
 
 function shortName(name: string) {
   return name.replace(" gNodeB", "").replace(" C-RAN", "");
 }
 
-function Lane({ lane, index, averageLatency }: {
+function Lane({ lane, index, averageLatency, onFault }: {
   lane: { cran: MapEntity; gnbs: MapEntity[]; upf?: MapEntity; edge?: MapEntity; ues: MapEntity[] };
   index: number;
   averageLatency: number | null;
+  onFault?: (targetId: string) => void;
 }) {
   const y = 120 + index * 135;
   const fault = lane.gnbs.some(gnb => gnb.status === "fault")
@@ -38,7 +39,8 @@ function Lane({ lane, index, averageLatency }: {
       {lane.gnbs.map((gnb, gnbIndex) => {
         const chipY = chipTop + gnbIndex * 34;
         return (
-          <g key={gnb.id} className={`svc-gnb ${gnb.status ?? "pending"}`}>
+          <g key={gnb.id} className={`svc-gnb clickable ${gnb.status ?? "pending"}`}
+            onClick={() => onFault?.(gnb.id)}>
             <rect x={24} y={chipY} width={190} height={28} rx={8} />
             <circle cx={38} cy={chipY + 14} r={4}
               className={`svc-dot ${gnb.status ?? "pending"}`} />
@@ -104,7 +106,7 @@ function Lane({ lane, index, averageLatency }: {
   );
 }
 
-export function ServicesView({ data }: Props) {
+export function ServicesView({ data, onFault }: Props) {
   const [fleet, setFleet] = useState<Fleet | null>(null);
 
   useEffect(() => {
@@ -175,7 +177,8 @@ export function ServicesView({ data }: Props) {
         <div className="service-canvas">
           <svg viewBox="0 0 1000 400" role="img" aria-label="Animated service flow">
             {lanes.map((lane, index) => (
-              <Lane key={lane.cran.id} lane={lane} index={index} averageLatency={averageLatency} />
+              <Lane key={lane.cran.id} lane={lane} index={index}
+                averageLatency={averageLatency} onFault={onFault} />
             ))}
             <g className="svc-control">
               <line x1={8} y1={368} x2={992} y2={368} className="svc-control-line" />

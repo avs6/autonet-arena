@@ -47,6 +47,12 @@ class KillSwitchRequest(BaseModel):
     engage: bool
 
 
+class InjectRequest(BaseModel):
+    fault: str = Field(min_length=1, max_length=80)
+    target: str = Field(min_length=1, max_length=120)
+    ttl_s: float | None = Field(default=None, gt=0, le=3600)
+
+
 class CloseRequest(BaseModel):
     resolution: str = ""
 
@@ -82,6 +88,7 @@ def state_view(request: Request):
         "chaos": {"running": state.chaos_running(),
                   "active": len(state.scheduler.active()),
                   "injections": [asdict(item) for item in state.scheduler.answer.all()]},
+        "injections": state.injections(),
     }
 
 
@@ -207,6 +214,32 @@ async def start_chaos(payload: ChaosStartRequest, request: Request):
             faults=tuple(payload.faults), targets=payload.targets, once=payload.once)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
+
+
+@router.post("/injections", dependencies=[Depends(operator_write)])
+async def inject_fault(payload: InjectRequest, request: Request):
+    try:
+        result = await _state(request).inject(payload.fault, payload.target, payload.ttl_s)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    request.app.state.managed_sample_cache = None
+    return result
+
+
+@router.delete("/injections/{entry_id}", dependencies=[Depends(operator_write)])
+async def clear_injection(entry_id: str, request: Request):
+    result = await _state(request).clear_injection(entry_id)
+    if result is None:
+        raise HTTPException(404, "Unknown injection")
+    request.app.state.managed_sample_cache = None
+    return result
+
+
+@router.delete("/injections", dependencies=[Depends(operator_write)])
+async def clear_injections(request: Request):
+    cleared = await _state(request).clear_injections()
+    request.app.state.managed_sample_cache = None
+    return {"cleared": cleared}
 
 
 @router.get("/faults")

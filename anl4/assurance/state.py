@@ -6,12 +6,15 @@ import asyncio
 import json
 import os
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import yaml
 
-from anl4.assurance.chaos import ChaosScheduler
+from anl4.assurance.chaos import DEFAULT_EXPECTED_ACTIONS, ChaosScheduler
+from anl4.assurance.evaluation import score_incident
 from anl4.assurance.executor import (
     ActionCatalog, ActionSpec, AuditLog, AutonomyPolicy, Executor, Proposal,
 )
@@ -28,6 +31,20 @@ from anl4.orchestrator.managed_core import ManagedCore, address, ng_setup_ready
 ROOT = Path(__file__).resolve().parents[2]
 DESIGNS = ROOT / ".anl4-runtime" / "deployments"
 ASSURANCE_RUNTIME = ROOT / ".anl4-runtime" / "assurance"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class _ManualInjection:
+    """The shape score_incident needs for an on-demand fault."""
+    id: str
+    fault: str
+    target: str
+    injected_at: str
+    cleared_at: str | None = None
 
 
 def chaos_targets(design: dict, faults) -> dict[str, int]:
@@ -56,7 +73,8 @@ def chaos_targets(design: dict, faults) -> dict[str, int]:
 class AssuranceState:
     def __init__(self, stack: str = "anl4-inventory", profile: str = "laptop",
                  document: InventoryDocument | None = None, design=None,
-                 persist: bool = True, state_dir: Path | None = None):
+                 persist: bool = True, state_dir: Path | None = None,
+                 injector_factory=None):
         self.stack = stack
         self.profile = profile
         self._document = document
@@ -73,6 +91,10 @@ class AssuranceState:
         self.runner = None
         self._chaos_task = None
         self.chaos_started = 0.0
+        self._manual: dict[str, dict] = {}
+        self._manual_lock = asyncio.Lock()
+        self.injector_factory = injector_factory or (
+            lambda design: ManagedInjector(design, stack=self.stack))
         if self.persist_enabled:
             self.load()
 
@@ -186,6 +208,77 @@ class AssuranceState:
 
     def chaos_running(self) -> bool:
         return bool(self._chaos_task and not self._chaos_task.done())
+
+    # ---------------------------------------------------------- on-demand faults
+    def _public_injection(self, record: dict) -> dict:
+        return {"id": record["id"], "fault": record["fault"], "target": record["target"],
+                "incident": record["incident"], "applied_at": record["applied_at"],
+                "ttl_s": record["ttl_s"]}
+
+    async def inject(self, fault: str, target: str, ttl_s: float | None = None) -> dict:
+        """Apply one fault immediately; clear it explicitly or after ttl_s."""
+        design = self.design()
+        if design is None:
+            raise ValueError("No managed deployment is saved")
+        valid = chaos_targets(design, [fault])
+        if target not in valid:
+            raise ValueError(f"Unknown target for {fault}: {target}")
+        async with self._manual_lock:
+            for record in self._manual.values():
+                if record["fault"] == fault and record["target"] == target:
+                    return self._public_injection(record)
+            injector = self.injector_factory(design)
+            await asyncio.to_thread(injector.apply, fault, target)
+            incident = self.store.open(target, [Symptom(
+                "manual_injection", target, detail=fault)])
+            entry_id = uuid4().hex[:12]
+            record = {"id": entry_id, "fault": fault, "target": target,
+                      "incident": incident.id, "applied_at": _now(),
+                      "ttl_s": ttl_s, "injector": injector}
+            self._manual[entry_id] = record
+            self.save()
+            if ttl_s:
+                asyncio.create_task(self._expire_injection(entry_id, float(ttl_s)))
+            return self._public_injection(record)
+
+    async def _expire_injection(self, entry_id: str, ttl_s: float):
+        await asyncio.sleep(ttl_s)
+        if entry_id in self._manual:
+            await self.clear_injection(entry_id)
+
+    async def clear_injection(self, entry_id: str) -> dict | None:
+        async with self._manual_lock:
+            record = self._manual.pop(entry_id, None)
+            if record is None:
+                return None
+            try:
+                await asyncio.to_thread(record["injector"].clear,
+                                        record["fault"], record["target"])
+            except Exception:  # noqa: BLE001 - clearing is best effort
+                pass
+            incident = self.store.get(record["incident"])
+            if incident is not None:
+                self.store.close(incident.id, "manual fault cleared")
+                incident.scorecard = score_incident(
+                    incident, _ManualInjection(record["id"], record["fault"],
+                                               record["target"], record["applied_at"]),
+                    expected_action=DEFAULT_EXPECTED_ACTIONS.get(record["fault"]),
+                    actions=[proposal.action for proposal in self.executor.proposals.values()
+                             if proposal.incident_id == incident.id])
+            self.save()
+            public = self._public_injection(record)
+            return public
+
+    async def clear_injections(self) -> list[dict]:
+        cleared = []
+        for entry_id in list(self._manual):
+            result = await self.clear_injection(entry_id)
+            if result:
+                cleared.append(result)
+        return cleared
+
+    def injections(self) -> list[dict]:
+        return [self._public_injection(record) for record in self._manual.values()]
 
     def _design_site(self, target: str):
         for site in self.design()["sites"]:

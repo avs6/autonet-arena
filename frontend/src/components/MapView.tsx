@@ -105,6 +105,7 @@ type Props = {
   data: MapData | null;
   onAdd: (body: { action: string; gnb: string; cran: string; ues: number }) => Promise<string>;
   canWrite: boolean;
+  onFault?: (targetId: string) => void;
 };
 
 type LayerKey = "crans" | "gnbs" | "ues" | "nfs" | "links";
@@ -117,7 +118,7 @@ function nearestCran(data: MapData, lat: number, lng: number) {
   }, data.managed_crans[0]);
 }
 
-export function MapView({ data, onAdd, canWrite }: Props) {
+export function MapView({ data, onAdd, canWrite, onFault }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
@@ -574,13 +575,15 @@ export function MapView({ data, onAdd, canWrite }: Props) {
             <div className="selected-gnbs">
               {selectedChildren.map(gnb => (
                 <button type="button" className="selected-gnb" key={gnb.id}
-                  onClick={() => mapRef.current?.flyTo({ center: [gnb.lon, gnb.lat], zoom: 10 })}>
+                  onClick={() => mapRef.current?.flyTo({ center: [gnb.lon, gnb.lat], zoom: 14 })}>
                   <span className={`status-dot ${gnb.status ?? "pending"}`} />
-                  <strong>{gnb.id}</strong>
+                  <strong>{gnb.name}</strong>
                   <span className="muted small">{gnb.healthy}/{gnb.expected} · {gnb.ues} UEs</span>
                 </button>
               ))}
             </div>
+            <button type="button" className="button secondary"
+              onClick={() => onFault?.(selected.id)}>Inject site fault</button>
           </div>
         )}
 

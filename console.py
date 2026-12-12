@@ -418,6 +418,7 @@ async def lifespan(app):
         if runtime.deployment_task:
             tasks.append(runtime.deployment_task)
         await asyncio.gather(*tasks, return_exceptions=True)
+        await runtime.assurance.clear_injections()
         await runtime.show.stop()
         runtime.inventory.close()
 
