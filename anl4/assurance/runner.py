@@ -7,12 +7,13 @@ from anl4.assurance.incidents import Symptom
 
 
 class ChaosRunner:
-    def __init__(self, scheduler, injector, store, targets=None, persist=None):
+    def __init__(self, scheduler, injector, store, targets=None, persist=None, actions=None):
         self.scheduler = scheduler
         self.injector = injector
         self.store = store
         self.targets = dict(targets or {})
         self.persist = persist
+        self.actions = actions or (lambda incident_id: [])
         self.applied: dict[str, str] = {}
         self._lock = threading.Lock()
 
@@ -32,7 +33,9 @@ class ChaosRunner:
             incident = self.store.get(incident_id)
             if incident:
                 self.store.close(incident_id, "chaos injection cleared")
-                incident.scorecard = score_incident(incident, injection)
+                incident.scorecard = score_incident(
+                    incident, injection, expected_action=injection.expected_action,
+                    actions=self.actions(incident_id))
                 closed.append(incident)
             del self.applied[injection_id]
         opened = []
@@ -60,7 +63,9 @@ class ChaosRunner:
             incident = self.store.get(incident_id)
             if incident:
                 self.store.close(incident_id, "chaos stopped")
-                incident.scorecard = score_incident(incident, injection)
+                incident.scorecard = score_incident(
+                    incident, injection, expected_action=injection.expected_action,
+                    actions=self.actions(incident_id))
                 closed.append(incident)
             del self.applied[injection_id]
         if self.persist and closed:

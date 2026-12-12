@@ -7,7 +7,9 @@ from anl4.assurance.executor import (
     ActionCatalog, ActionSpec, AuditLog, AutonomyPolicy, Executor,
 )
 from anl4.assurance.incidents import Incident, IncidentStore, Symptom
-from anl4.domain.models import Host, InventoryDocument
+from anl4.domain.models import (
+    Cell, CellSite, CoreSite, CranSite, GNodeB, Host, InventoryDocument, Location, Region,
+)
 from anl4.domain.profile import load_profile
 from anl4.domain.scenario import generate, load_scenario
 
@@ -55,6 +57,11 @@ class ChaosTests(unittest.TestCase):
         self.assertEqual(len(scheduler.active()), 0)
         self.assertIsNotNone(scheduler.answer.all()[0].cleared_at)
 
+    def test_scheduler_records_the_expected_action(self):
+        scheduler = ChaosScheduler(seed=1, mean_interval_s=1000, faults=("gnb-down",))
+        added = scheduler.storm(0, {"a": 1}, 1)
+        self.assertEqual(added[0].expected_action, "restart_gnb")
+
     def test_storm_respects_the_concurrency_cap(self):
         scheduler = ChaosScheduler(seed=2, mean_interval_s=1000, max_concurrent=2)
         added = scheduler.storm(0, {"a": 1, "b": 1}, 5)
@@ -89,6 +96,31 @@ class CorrelationTests(unittest.TestCase):
         ], self.document)
         self.assertEqual(len(touched), 1)
         self.assertEqual(touched[0].scope, "core-lab")
+
+    def test_two_regions_open_two_incidents(self):
+        def entries(prefix, lat, gnb):
+            location = Location(lat=lat, lon=-96.0)
+            return [
+                Region(id=f"region-{prefix}", name=prefix, location=location),
+                CoreSite(id=f"core-{prefix}", name=f"core {prefix}",
+                         region_id=f"region-{prefix}", location=location),
+                CranSite(id=f"cran-{prefix}", name=f"cran {prefix}",
+                         region_id=f"region-{prefix}", core_site_id=f"core-{prefix}",
+                         location=location),
+                CellSite(id=f"site-{prefix}", name=f"site {prefix}",
+                         cran_site_id=f"cran-{prefix}", location=location),
+                GNodeB(id=f"gnb-{prefix}", name=f"gnb {prefix}",
+                       cell_site_id=f"site-{prefix}", cu_site_id=f"cran-{prefix}",
+                       gnb_id=gnb, plmn="99970", tac=gnb, location=location),
+                Cell(id=f"cell-{prefix}", name=f"cell {prefix}",
+                     gnb_id=f"gnb-{prefix}", nci=gnb << 4, tac=gnb),
+            ]
+
+        document = InventoryDocument(entities=[*entries("a", 32.0, 1), *entries("b", 40.0, 2)])
+        touched = self.store.observe([
+            Symptom("probe_failure", "gnb-a"), Symptom("probe_failure", "gnb-b")], document)
+        self.assertEqual(len(touched), 2)
+        self.assertEqual({incident.scope for incident in touched}, {"gnb-a", "gnb-b"})
 
     def test_unrelated_entities_open_separate_incidents(self):
         document = InventoryDocument(entities=[

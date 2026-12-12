@@ -27,6 +27,7 @@ class Injection:
     mechanism: str = ""
     expected_symptoms: list[str] = field(default_factory=list)
     seed: int | None = None
+    expected_action: str | None = None
 
 
 class AnswerKey:
@@ -36,11 +37,13 @@ class AnswerKey:
         self.entries: dict[str, Injection] = {}
 
     def record(self, fault: str, target: str, *, at: float = 0.0, ttl_s: float = 60.0,
-               mechanism: str = "", expected_symptoms=None, seed: int | None = None) -> Injection:
+               mechanism: str = "", expected_symptoms=None, seed: int | None = None,
+               expected_action: str | None = None) -> Injection:
         injection = Injection(
             id=uuid4().hex[:12], fault=fault, target=target, injected_at=_now(),
             ttl_s=ttl_s, clear_at=at + ttl_s, mechanism=mechanism,
-            expected_symptoms=list(expected_symptoms or []), seed=seed)
+            expected_symptoms=list(expected_symptoms or []), seed=seed,
+            expected_action=expected_action)
         self.entries[injection.id] = injection
         return injection
 
@@ -60,6 +63,16 @@ class AnswerKey:
         return list(self.entries.values())
 
 
+DEFAULT_EXPECTED_ACTIONS = {
+    "gnb-down": "restart_gnb",
+    "upf-down": "restart_nf",
+    "nrf-down": "restart_nf",
+    "udr-down": "restart_nf",
+    "ausf-down": "restart_nf",
+    "pcf-down": "restart_nf",
+}
+
+
 class ChaosScheduler:
     """Poisson arrivals with weights, a concurrency cap, blast radius and TTL.
 
@@ -70,8 +83,11 @@ class ChaosScheduler:
     def __init__(self, *, seed: int = 42, mean_interval_s: float = 30.0,
                  faults=("gnb-down", "upf-down", "fibre-cut"), max_concurrent: int = 2,
                  blast_radius_ues: int = 50, protected=(), ttl_s: float = 45.0,
-                 weights: dict[str, float] | None = None):
+                 weights: dict[str, float] | None = None,
+                 expected_actions: dict[str, str] | None = None):
         self.rng = random.Random(seed)
+        self.expected_actions = dict(DEFAULT_EXPECTED_ACTIONS)
+        self.expected_actions.update(expected_actions or {})
         self.mean_interval_s = mean_interval_s
         self.faults = list(faults)
         self.weights = {fault: (weights or {}).get(fault, 1.0) for fault in self.faults}
@@ -107,9 +123,11 @@ class ChaosScheduler:
                     self.next_arrival = elapsed + self._arrival()
                 break
             target = self.rng.choice(list(eligible))
+            fault = self._pick_fault()
             added.append(self.answer.record(
-                self._pick_fault(), target, at=elapsed, ttl_s=self.ttl_s,
-                seed=self.rng.randrange(2 ** 31)))
+                fault, target, at=elapsed, ttl_s=self.ttl_s,
+                seed=self.rng.randrange(2 ** 31),
+                expected_action=self.expected_actions.get(fault)))
             self.next_arrival += self._arrival()
         return added
 
@@ -121,9 +139,11 @@ class ChaosScheduler:
             if not eligible or len(self.answer.active()) >= self.max_concurrent:
                 break
             target = self.rng.choice(list(eligible))
+            fault = self._pick_fault()
             added.append(self.answer.record(
-                self._pick_fault(), target, at=elapsed, ttl_s=self.ttl_s,
-                seed=self.rng.randrange(2 ** 31)))
+                fault, target, at=elapsed, ttl_s=self.ttl_s,
+                seed=self.rng.randrange(2 ** 31),
+                expected_action=self.expected_actions.get(fault)))
         return added
 
     def clear(self, injection_id: str, elapsed: float | None = None):

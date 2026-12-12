@@ -21,6 +21,7 @@ from anl4.assurance.runner import ChaosRunner
 from anl4.domain.addressing import allocate, validate_plan
 from anl4.domain.models import InventoryDocument
 from anl4.domain.profile import load_profile
+from anl4.faults.catalog import MANAGED_CATALOG
 from anl4.orchestrator.managed_core import ManagedCore, ng_setup_ready
 
 
@@ -30,33 +31,26 @@ ASSURANCE_RUNTIME = ROOT / ".anl4-runtime" / "assurance"
 
 
 def chaos_targets(design: dict, faults) -> dict[str, int]:
-    """Targets for one fault class. Mixed classes are rejected."""
+    """Targets for one catalog fault class. Mixed classes are rejected."""
     faults = list(faults)
     if not faults:
         raise ValueError("Choose at least one chaos fault")
-    classes = set()
+    kinds = set()
     for fault in faults:
-        if fault in {"gnb-down", "n3-blackhole"}:
-            classes.add("gnb")
-        elif fault == "upf-down":
-            classes.add("upf")
-        elif fault == "edge-down":
-            classes.add("edge")
-        elif fault == "n6-route-lost":
-            classes.add("site")
-        else:
+        entry = MANAGED_CATALOG.get(fault)
+        if entry is None:
             raise ValueError(f"Unsupported live fault: {fault}")
-    if len(classes) > 1:
+        kinds.add(entry[1])
+    if len(kinds) > 1:
         raise ValueError("Run one fault class per chaos session")
-    if "gnb" in classes:
-        return {cell["id"]: cell["ues"]
-                for site in design["sites"] for cell in site["cells"]}
-    if "upf" in classes:
-        return {f"{site['id']}-upf": 0 for site in design["sites"]}
-    if "edge" in classes:
-        return {f"{site['id']}-edge": 0 for site in design["sites"]}
-    return {site["id"]: sum(cell["ues"] for cell in site["cells"])
-            for site in design["sites"]}
+    kind = kinds.pop()
+    cells = [cell for site in design["sites"] for cell in site["cells"]]
+    if kind == "cell":
+        return {cell["id"]: cell["ues"] for cell in cells}
+    if kind == "site":
+        return {site["id"]: sum(cell["ues"] for cell in site["cells"])
+                for site in design["sites"]}
+    return {"managed-region": sum(cell["ues"] for cell in cells)}
 
 
 class AssuranceState:
@@ -151,8 +145,12 @@ class AssuranceState:
                                    ttl_s=ttl_s, max_concurrent=max_concurrent,
                                    faults=faults)
         self.scheduler = scheduler
-        self.runner = ChaosRunner(scheduler, ManagedInjector(design, self.stack),
-                                  self.store, targets=targets, persist=self.save)
+        self.runner = ChaosRunner(
+            scheduler, ManagedInjector(design, self.stack), self.store,
+            targets=targets, persist=self.save,
+            actions=lambda incident_id: [
+                proposal.action for proposal in self.executor.proposals.values()
+                if proposal.incident_id == incident_id])
         self.chaos_started = time.monotonic()
         self._chaos_task = asyncio.create_task(self._chaos_loop())
         return {"running": True, "targets": sorted(targets)}

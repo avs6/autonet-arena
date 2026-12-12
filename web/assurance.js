@@ -15,10 +15,27 @@
       <label>Chaos fault
         <select id="assurance-fault">
           <option value="gnb-down">gNodeB down</option>
+          <option value="fiber-cut">C-RAN fronthaul cut</option>
           <option value="upf-down">UPF down</option>
           <option value="edge-down">Edge down</option>
           <option value="n3-blackhole">N3 blackhole</option>
           <option value="n6-route-lost">N6 route lost</option>
+          <option value="return-route-lost">Return route lost</option>
+          <option value="n2-sctp-loss">N2 SCTP loss</option>
+          <option value="n4-pfcp-loss">N4 PFCP loss</option>
+          <option value="n3-mtu-mismatch">N3 MTU mismatch</option>
+          <option value="nrf-down">NRF down</option>
+          <option value="udr-down">UDR down</option>
+          <option value="ausf-down">AUSF down</option>
+          <option value="pcf-down">PCF down</option>
+          <option value="subscriber-deprovisioned">Subscriber deprovisioned</option>
+          <option value="wrong-subscriber-key">Wrong subscriber key</option>
+          <option value="tac-not-served">TAC not served</option>
+          <option value="upf-cpu-starved">UPF CPU starved</option>
+          <option value="ue-pool-exhausted">UE pool exhausted</option>
+          <option value="n3-reorder-duplicate">N3 duplicate</option>
+          <option value="n3-reorder">N3 reorder</option>
+          <option value="registration-storm">Registration storm</option>
         </select>
       </label>
       <button id="assurance-kill" type="button" class="button secondary">Engage kill switch</button>

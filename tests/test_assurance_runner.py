@@ -26,11 +26,13 @@ class FakeInjector:
 
 class ChaosRunnerTests(unittest.TestCase):
     def test_two_injections_open_two_incidents_then_close_with_scores(self):
-        scheduler = ChaosScheduler(seed=1, mean_interval_s=0.01, max_concurrent=2, ttl_s=5)
+        scheduler = ChaosScheduler(seed=1, mean_interval_s=0.01, max_concurrent=2,
+                                  ttl_s=5, faults=("gnb-down",))
         scheduler.next_arrival = -10
         injector = FakeInjector()
         store = IncidentStore()
-        runner = ChaosRunner(scheduler, injector, store, targets={"a": 1, "b": 1, "c": 1})
+        runner = ChaosRunner(scheduler, injector, store, targets={"a": 1, "b": 1, "c": 1},
+                             actions=lambda incident_id: ["restart_gnb"])
 
         opened, closed = runner.step(1)
         self.assertEqual(len(opened), 2)
@@ -44,6 +46,7 @@ class ChaosRunnerTests(unittest.TestCase):
         self.assertEqual(len(injector.cleared), 2)
         self.assertTrue(all(incident.status == "closed" for incident in closed_again))
         self.assertTrue(all(incident.scorecard["rca_correct"] for incident in closed_again))
+        self.assertTrue(all(incident.scorecard["action_correct"] for incident in closed_again))
 
 
 class AssurancePersistenceTests(unittest.TestCase):
