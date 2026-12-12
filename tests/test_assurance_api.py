@@ -87,6 +87,10 @@ class AssuranceApiTests(unittest.TestCase):
         self.assertEqual(declined["state"], "declined")
         self.assertEqual(self.events, [])
 
+    def test_restore_route_is_a_certified_action(self):
+        self.assertIn("restore_route", self.state.catalog.names())
+        self.assertTrue(self.state.catalog.get("restore_route").certified)
+
     def test_state_and_audit_are_visible(self):
         incident = self._incident()
         proposal = self.client.post(

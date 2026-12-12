@@ -17,7 +17,7 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 - Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is in progress**: the managed fault-scenario runner and **35 scenarios over 22 mechanisms** exist, and the assurance core is implemented — seeded chaos scheduler + answer key, LCA symptom correlator + multi-incident store, executor with verification/rollback, L3/L4 policy + kill switch, audit and evaluation — with a console API and a live L3/L4 demonstration. Wiring the scheduler to live fault injection and scoring incidents end to end remains.
 - Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run and console edits are not yet switched to TMF652; milestones 5–13 have not started.
-- **Unit tests: 120 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- **Unit tests: 121 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -203,7 +203,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | 1 Inventory/data model | ✅ done (performance items open) |
 | 2 Multi-host orchestrator + managed core | ✅ **laptop scope complete** (inventory → design → deploy → change → recover → down; 8/8). Multi-host reconciler, node agent and 2VM scale-out deferred to the scale phase (D20). |
 | 3 TM Forum tier 1 | 🚧 partial: live tier-1 facade (639/642/656/652/688 + 634/673/675, TMF630); console managed edits now use TMF652; CTK pending |
-| 4 Faults/chaos/assurance/L3-L4 | 🚧 partial: assurance core/API, live L3/L4, **all 22 chaos mechanisms wired** (live-verified gnb/upf/edge/n2/n6), scorecards incl. `action_correct`, console panel, persistence, rollback (test hook), probe correlation. Remaining: multi-region live, production rollback demo, CTK. |
+| 4 Faults/chaos/assurance/L3-L4 | 🚧 partial: assurance core/API, live L3/L4, **all 22 chaos mechanisms wired** (live-verified gnb/upf/edge/n2/n6), scorecards incl. `action_correct`, console panel, persistence, production rollback (`restore_route`), probe correlation. Remaining: multi-region live, CTK. |
 | 5 Harness + partner portal | not started |
 | 6 React console + US map | not started |
 | 7 Expo show app | not started |
@@ -447,7 +447,9 @@ If the VMs cannot be created, finish steps 0–1, deliver the Hyper-V scripts, a
 
 **Full catalog and scoring (2026-12-11):** all 22 catalog mechanisms are wired — base injectors for gNodeB/UPF/edge outages, fronthaul and route cuts and N3/N6 faults, plus the advanced `exercise` engine (with its rollback stack) for the 15 protocol/subscriber/capacity mechanisms. `chaos_targets` derives cell/site/region targets from the catalog. Live-verified: `gnb-down`, `upf-down`, `edge-down`, `n2-sctp-loss` (advanced) and `n6-route-lost`; each opened a scored incident and recovered. Expected-action scoring: an L4 `restart_gnb` on a `gnb-down` incident produced `action_correct: true`. Multi-region correlation is unit-tested (two regions → two incidents).
 
-**Remaining:** the managed deployer is single-region, so multi-region correlation has no live target yet; a production (non-test) forced-verification rollback; the TM Forum CTK.
+**Production rollback (2026-12-11):** `restore_route` is a certified action that re-adds the N6 edge route and verifies both the route and edge reachability. With the edge stopped and the route lost, the action applied the route, failed verification, rolled back and escalated (`rolled_back`); after the edge returned it verified. The incident scored `action_correct: true` and the lab recovered to 8/8.
+
+**Remaining:** the managed deployer is single-region, so multi-region correlation has no live target yet; the TM Forum CTK.
 
 ### 5.4 Phase 3 — Milestone 4, faults/assurance/L3-L4 (target: 2–3 weeks)
 
@@ -611,3 +613,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | Live chaos wired to the managed lab: two concurrent gNB faults → two incidents, stop → cleared/closed/scored (RCA true, MTTR 4–6 s), lab 8/8. Incidents/proposals/audit persist; console assurance panel added with scorecards, approvals, autonomy, kill switch and chaos start/stop. 106 unit tests pass. |
 | 2026-12-11 | Chaos injectors expanded to UPF, edge, N3 blackhole and N6 route loss; probe symptoms feed the correlator (correlated `cran-west` incident, auto-close on recovery); live L4 rollback via the test action; console fault selector. Live UPF/N6 runs recovered to 8/8. 113 unit tests pass. |
 | 2026-12-11 | All 22 catalog mechanisms wired into chaos (base injectors + advanced engine); expected-action scoring produced `action_correct: true` on a live L4 restart; multi-region correlation unit test; console lists the full catalog. 120 unit tests pass. |
+| 2026-12-11 | Production rollback: certified `restore_route` with route + edge-reachability verification. Live: edge down + route lost -> applied, failed verification, rolled back; edge up -> verified; incident scored `action_correct: true`, lab 8/8. 121 unit tests pass. |

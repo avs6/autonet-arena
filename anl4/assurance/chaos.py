@@ -65,6 +65,7 @@ class AnswerKey:
 
 DEFAULT_EXPECTED_ACTIONS = {
     "gnb-down": "restart_gnb",
+    "n6-route-lost": "restore_route",
     "upf-down": "restart_nf",
     "nrf-down": "restart_nf",
     "udr-down": "restart_nf",

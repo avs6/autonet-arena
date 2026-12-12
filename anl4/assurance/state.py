@@ -22,7 +22,7 @@ from anl4.domain.addressing import allocate, validate_plan
 from anl4.domain.models import InventoryDocument
 from anl4.domain.profile import load_profile
 from anl4.faults.catalog import MANAGED_CATALOG
-from anl4.orchestrator.managed_core import ManagedCore, ng_setup_ready
+from anl4.orchestrator.managed_core import ManagedCore, address, ng_setup_ready
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -178,6 +178,12 @@ class AssuranceState:
     def chaos_running(self) -> bool:
         return bool(self._chaos_task and not self._chaos_task.done())
 
+    def _design_site(self, target: str):
+        for site in self.design()["sites"]:
+            if site["id"] == target:
+                return site
+        raise ValueError(f"Unknown managed site: {target}")
+
     def _register_actions(self):
         def managed_ready(params):
             return True if self.design() is not None else "no managed deployment"
@@ -226,6 +232,49 @@ class AssuranceState:
                 return core.get(params["target"]).status == "running"
             finally:
                 core.close()
+
+        def restore_route(params):
+            site = self._design_site(params["target"])
+            core = ManagedCore(self.design(), stack=self.stack)
+            try:
+                core.execute(core.get(f"{site['id']}-upf"), [
+                    "ip", "route", "replace", site["edge"], "via", address(site["n6"], 2)])
+            finally:
+                core.close()
+
+        def verify_route(params):
+            site = self._design_site(params["target"])
+            core = ManagedCore(self.design(), stack=self.stack)
+            try:
+                upf = core.get(f"{site['id']}-upf")
+                route = core.execute(upf, ["ip", "route", "show", site["edge"]])
+                if f"via {address(site['n6'], 2)}" not in route:
+                    return False
+                try:
+                    core.execute(upf, ["curl", "-sS", "-m", "2", "-o", "/dev/null",
+                                       f"http://{address(site['edge'], 10)}:8080/"])
+                except Exception:  # noqa: BLE001 - the edge app must answer
+                    return False
+                return True
+            finally:
+                core.close()
+
+        def rollback_route(params):
+            site = self._design_site(params["target"])
+            core = ManagedCore(self.design(), stack=self.stack)
+            try:
+                core.execute(core.get(f"{site['id']}-upf"), [
+                    "ip", "route", "del", site["edge"], "via", address(site["n6"], 2)])
+            except Exception:  # noqa: BLE001 - rollback is best-effort
+                pass
+            finally:
+                core.close()
+
+        self.catalog.register(ActionSpec(
+            name="restore_route", target_kind="site", certified=True,
+            preconditions=[lambda params: "target missing" if not params.get("target") else True,
+                           managed_ready],
+            apply=restore_route, verify=verify_route, rollback=rollback_route))
 
         self.catalog.register(ActionSpec(
             name="restart_nf", target_kind="network_function", certified=False,

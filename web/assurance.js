@@ -117,6 +117,14 @@
         {action: "restart_gnb", params: {target: incident.scope}}));
       card.append(propose);
     }
+    if (operator && incident.status === "open" && String(incident.scope).startsWith("cran-")) {
+      const propose = node("button", "button secondary", "Propose restore N6 route");
+      propose.type = "button";
+      propose.addEventListener("click", () => act(
+        `/api/assurance/incidents/${incident.id}/proposals`,
+        {action: "restore_route", params: {target: incident.scope}}));
+      card.append(propose);
+    }
     return card;
   }
 
