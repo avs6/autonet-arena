@@ -39,6 +39,7 @@ from anl4.api.ues import router as ues_router
 from anl4.api.live import LiveHub, router as live_router
 from anl4.api.lab_profiles import router as lab_profiles_router
 from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
+from anl4.tmf import TmfService, router as tmf_router
 from anl4.domain.lab_profiles import templates as lab_profile_templates
 from anl4.domain.profile_store import LabProfileStore
 
@@ -323,6 +324,10 @@ async def lifespan(app):
     runtime.deployment_actual = None
     runtime.telemetry_bus = TelemetryBus(ROOT / ".anl4-runtime" / "telemetry")
     runtime.managed_tracker = ManagedIncidentTracker()
+    runtime.tmf = TmfService(
+        stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"),
+        profile=os.environ.get("ANL4_TMF_PROFILE", "laptop"),
+        tracker=runtime.managed_tracker)
     runtime.live = {"observation": None, "incident": None, "simulation": None, "error": None, "flow": []}
     runtime.settings = load_settings()
     runtime.credential = None
@@ -553,4 +558,5 @@ app.include_router(ues_router)
 app.include_router(live_router)
 app.include_router(lab_profiles_router)
 app.include_router(fault_scenarios_router)
+app.include_router(tmf_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

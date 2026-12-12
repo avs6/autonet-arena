@@ -108,6 +108,31 @@ New UEs use the gNodeB's reserved IMSI range, so a block stays contiguous. Remov
 
 The current deployer targets **one Docker Engine**. `laptop-overlay` and `laptop-2vm` plan correctly (placement, drivers and addresses) but `up` refuses them until the driver-based multi-host reconciler lands. The two-VM rehearsal setup is in [`deploy/hyperv/`](deploy/hyperv/).
 
+## TM Forum tier-1 APIs
+
+The console exposes the tier-1 TM Forum APIs under `/tmf-api/...`:
+
+| API | Path |
+| --- | --- |
+| TMF639 resource inventory | `/tmf-api/resourceInventoryManagement/v4/resource` |
+| TMF642 alarms | `/tmf-api/alarmManagement/v4/alarm` |
+| TMF656 service problems | `/tmf-api/serviceProblemManagement/v4/serviceProblem` |
+| TMF652 resource orders | `/tmf-api/resourceOrderManagement/v4/resourceOrder` |
+| TMF688 event hub | `/tmf-api/eventManagement/v4/hub` |
+| TMF634 catalog / TMF673 addresses / TMF675 sites | `/tmf-api/resourceCatalogManagement/v4`, `/tmf-api/geographicAddressManagement/v4`, `/tmf-api/geographicSiteManagement/v4` |
+
+List endpoints implement TMF630 (`offset`, `limit`, `fields`, `filter`, `sort`, `X-Total-Count`, `Content-Range`). TMF652 orders drive the same change service as `anl4 add-gnb`/`remove-gnb`; `ANL4_TMF_STACK` and `ANL4_TMF_PROFILE` select the managed deployment (defaults `anl4-inventory` and `laptop`). Orders process in the background — poll the order or register a TMF688 callback:
+
+```sh
+curl -s 'http://127.0.0.1:8184/tmf-api/resourceInventoryManagement/v4/resource?limit=5'
+curl -X POST http://127.0.0.1:8184/tmf-api/resourceOrderManagement/v4/resourceOrder \
+  -H 'Content-Type: application/json' \
+  -d '{"orderItem":[{"action":"add","resource":{"resourceType":"GNodeB","name":"tmf-1",
+       "resourceCharacteristic":[{"name":"cran","value":"cran-west"},{"name":"ueCount","value":2}]}}]}'
+```
+
+Pinned versions and scope are in [`anl4/tmf/VERSIONS.md`](anl4/tmf/VERSIONS.md). The TM Forum conformance kit has not been run; that remains open check D7.
+
 ## Start the browser console
 
 Ensure Ollama is running and `qwen3.5:9b` is available. To use another model or a different local Ollama address, set `ANL4_MODEL` or `ANL4_OLLAMA_URL` before launching the console.

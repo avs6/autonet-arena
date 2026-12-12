@@ -16,8 +16,8 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 
 - Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is partially built**: a managed fault-scenario runner, answer keys and **35 scenarios over 22 mechanisms** exist. The chaos scheduler, symptom correlator, multi-incident store, executor policy and L4 guardrails do not.
-- Milestone **3 (TM Forum) has not started**; neither have 5–13.
-- **Unit tests: 57 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- Milestone **3 (TM Forum) has a live tier-1 facade**: TMF639 resources, TMF642 alarms, TMF656 problems, TMF652 orders and TMF688 hubs, with TMF630 behaviour and minimal TMF634/673/675. TMF652 orders drive the managed change service end to end. The CTK has not been run and console edits are not yet switched to TMF652; milestones 5–13 have not started.
+- **Unit tests: 66 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -202,7 +202,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | 0 Reorder/contract | ✅ done |
 | 1 Inventory/data model | ✅ done (performance items open) |
 | 2 Multi-host orchestrator + managed core | ✅ **laptop scope complete** (inventory → design → deploy → change → recover → down; 8/8). Multi-host reconciler, node agent and 2VM scale-out deferred to the scale phase (D20). |
-| 3 TM Forum tier 1 | not started |
+| 3 TM Forum tier 1 | 🚧 partial: live tier-1 facade (639/642/656/652/688 + 634/673/675, TMF630); CTK and console order migration pending |
 | 4 Faults/chaos/assurance/L3-L4 | 🚧 partial (injectors + scenario runner; no scheduler/correlator/executor/guardrails) |
 | 5 Harness + partner portal | not started |
 | 6 React console + US map | not started |
@@ -422,6 +422,13 @@ If the VMs cannot be created, finish steps 0–1, deliver the Hyper-V scripts, a
 
 **Exit:** an external client adds a gNodeB and a UE block via TMF652 and watches the order reach `completed` via TMF688; alarms/problems are readable; CTK passes for every tier-1 API.
 
+**Status 2026-12-11 — tier-1 facade live:**
+`anl4/tmf/` implements pinned v4.0.0 models, TMF630 pagination/filter/fields/sort, the tier-1 routes, and a service that maps the saved managed inventory to TMF639 resources, the managed incident tracker to TMF642/TMF656, and TMF652 orders to the same change service as the CLI.
+
+**Live exit-test evidence:** registered a TMF688 hub; `POST` a TMF652 add order for `GNodeB tmf-1` (2 UEs, `cran-west`) → `inProgress` → `completed`, and `GET /resource?filter=id=gnb-tmf-1` returned the new resource; a delete order → `completed` and the resource disappeared. The hub received `resourceOrderStateChange` (inProgress, completed), `resourceCreationNotification` and `resourceDeletionNotification`. The lab returned to 8/8.
+
+**Still open:** CTK (D7 — unavailable offline; models are hand-written, not generated), switching console edits to TMF652, live alarm/problem reads, order/hub persistence, and any tier-1 APIs the CTK requires that are not yet exposed.
+
 ### 5.4 Phase 3 — Milestone 4, faults/assurance/L3-L4 (target: 2–3 weeks)
 
 1. Chaos scheduler (seeded, Poisson, weights, concurrency, blast radius, protected entities, auto-clear, storm) and the answer-key ledger; wire all 22 mechanisms through the orchestrator.
@@ -576,3 +583,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | Phase A closed (LiveHub producer, tunnel-owner probe join, edit gate removed, grouped UE grid). M2 1A/1B landed: deployment profiles, `Host`/placement, host and network drivers, `anl4 plan`; 48 unit tests pass. M2 remains open (1C–1I; step 2 blocked by no VMs). |
 | 2026-12-11 | M2 1D (single-host path) landed: `dev-managed` scenario, inventory→design adapter, profile-driven addressing, parameterised managed deployer, `anl4 up/status/down`; laptop acceptance deployed **8/8**. Hyper-V VM scripts delivered for 1I. 51 unit tests pass; M2 remains open (1C, 1E–1H, 2VM). |
 | 2026-12-11 | M2 **laptop scope complete** (D20 defers multi-host/2VM): managed labels + probe attribution, `anl4 check`, `--ues 6..10`, add/append/remove change service, subscriber cleanup, saved inventory/design. Live acceptance: 8/8 deploy, 10/10 add, 11/11 append, 8/8 remove, stop/recover reconvergence, incident detection. 57 unit tests pass. |
+| 2026-12-11 | M3 tier-1 facade landed: TMF639/642/656/652/688 + minimal 634/673/675, TMF630 behaviour, orders driving the managed change service, TMF688 events. Live TMF652 add/delete passed; 66 unit tests pass. CTK and console order migration remain (D7). |
