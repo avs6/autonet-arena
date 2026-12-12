@@ -1,13 +1,65 @@
 """Inventory-backed UE view with live Compose and managed probe evidence."""
 
+import time
 from collections import Counter
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query, Request
 
 from anl4.domain.models import CellSite, GNodeB, Link, NetworkFunction, Subscriber, UE
+from anl4.orchestrator.managed_core import ManagedCore
 
 
 router = APIRouter()
+
+
+def managed_context(runtime):
+    """The saved managed deployment, or (None, None, None) when there is none."""
+    assurance = getattr(runtime, "assurance", None)
+    if assurance is None:
+        return None, None, None
+    try:
+        design = assurance.design()
+        if design is None:
+            return None, None, None
+        document = assurance.document()
+    except Exception:  # noqa: BLE001 - no saved managed deployment
+        return None, None, None
+    return assurance, design, document
+
+
+def managed_sample(runtime):
+    """A cached ManagedCore sample shaped like deployment telemetry."""
+    cached = getattr(runtime, "managed_sample_cache", None)
+    now = time.monotonic()
+    if cached and now - cached[0] < 4.0:
+        return cached[1]
+    assurance, design, _ = managed_context(runtime)
+    if design is None:
+        return None
+    try:
+        core = ManagedCore(design, stack=assurance.stack)
+        try:
+            sample = core.sample()
+        finally:
+            core.close()
+    except Exception:  # noqa: BLE001 - no Docker, no live health; serve pending state
+        return None
+    design_cells = {cell["id"]: cell for site in design["sites"] for cell in site["cells"]}
+    at = datetime.now(timezone.utc).isoformat()
+    blocks, gnbs = {}, {}
+    for cell in sample["cells"]:
+        design_cell = design_cells.get(cell["id"], {})
+        blocks[cell["id"]] = {
+            "gnb_id": cell["id"], "imsis": design_cell.get("imsis", []),
+            "expected_ues": cell["expected"],
+            "probe": {"probes": cell["probes"], "at": at},
+        }
+        gnbs[cell["id"]] = {"status": "ready" if cell["healthy"] == cell["expected"] else "fault"}
+    adapted = {"at": at, "ue_blocks": blocks, "gnbs": gnbs,
+               "summary": {"ues": sample["total"], "probes_ok": sample["healthy"]}}
+    runtime.managed_sample_cache = (now, adapted)
+    return adapted
 
 
 def build_rows(document, sample: dict, observation: dict | None) -> list[dict]:
@@ -95,12 +147,33 @@ def list_ues(request: Request, gnb: str | None = None, state: str | None = None,
 
 
 def fleet_snapshot(runtime, include_gnbs=True):
-    revision, document = runtime.inventory.versioned_document()
-    sample = runtime.deployment_telemetry[-1] if runtime.deployment_telemetry else {}
+    _, design, managed_document = managed_context(runtime)
+    if managed_document is not None:
+        document = managed_document
+        revision = 0
+        sample = managed_sample(runtime) or {}
+    else:
+        revision, document = runtime.inventory.versioned_document()
+        sample = runtime.deployment_telemetry[-1] if runtime.deployment_telemetry else {}
     rows = build_rows(document, sample, runtime.live.get("observation"))
     counts = Counter(row["state"] for row in rows)
     gnbs = []
-    if include_gnbs:
+    if include_gnbs and managed_document is not None and design is not None:
+        live_gnbs = sample.get("gnbs", {})
+        groups = {}
+        for site in design["sites"]:
+            for cell in site["cells"]:
+                status = live_gnbs.get(cell["id"], {}).get("status", "pending")
+                groups[cell["id"]] = {"id": cell["id"], "managed": True,
+                                      "observed": status, "status": status,
+                                      "expected": cell["ues"], "healthy": 0, "fault": 0}
+        for row in rows:
+            group = groups.get(row["gnb"])
+            if group:
+                group["healthy"] += row["state"] == "healthy"
+                group["fault"] += row["state"] == "fault"
+        gnbs = sorted(groups.values(), key=lambda group: group["id"])
+    elif include_gnbs:
         live_gnbs = sample.get("gnbs", {})
         groups = {}
         for entity in document.entities:

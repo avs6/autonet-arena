@@ -14,7 +14,7 @@ from uuid import uuid4
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -211,11 +211,18 @@ async def monitor(runtime):
             try:
                 observation = await asyncio.to_thread(snapshot)
                 observation["sampled_at"] = timestamp()
-            except Exception:
-                if state["error"] is None:
-                    logger.exception("Lab telemetry unavailable")
-                state["error"] = "Lab telemetry unavailable. Check the Compose services."
-                failures = successes = 0
+            except Exception as error:
+                if "is not running" in str(error):
+                    # The legacy Compose lab is not deployed; the managed lab
+                    # has its own collectors. Stay quiet instead of logging.
+                    state["error"] = None
+                    state["observation"] = None
+                    failures = successes = 0
+                else:
+                    if state["error"] is None:
+                        logger.exception("Lab telemetry unavailable")
+                    state["error"] = "Lab telemetry unavailable. Check the Compose services."
+                    failures = successes = 0
             else:
                 state.update(observation=observation, error=None, sampled_at=timestamp())
                 incident, simulation = state["incident"], state["simulation"]
@@ -625,6 +632,12 @@ app.include_router(auth_router)
 app.include_router(tmf_router)
 app.include_router(show_router)
 app.include_router(reporting_router)
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    """The React console is the product; the legacy page stays on /index.html."""
+    return RedirectResponse(url="/app/")
 
 
 @app.get("/show", include_in_schema=False)

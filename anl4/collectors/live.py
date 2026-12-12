@@ -142,12 +142,16 @@ def sample() -> dict:
                     "probe": probe_data,
                 }
         extended = sample_extended(driver, managed, services)
+        try:
+            n6 = n6_status()
+        except RuntimeError:
+            n6 = {"status": "unavailable", "detail": "the legacy Compose lab is not deployed"}
         return {
             "at": datetime.now(timezone.utc).isoformat(), "source": "live", "nfs": nfs,
             "gnbs": gnbs, "ue_blocks": blocks,
             "fronthaul": {name: {"status": "present", "subnet": network.attrs["IPAM"]["Config"][0]["Subnet"]}
                           for name, network in networks.items()},
-            "n6": n6_status(),
+            "n6": n6,
             **extended,
         }
     finally:

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { getToken, setToken } from "./auth";
 import { MapView } from "./components/MapView";
+import { TopologyView } from "./components/TopologyView";
 import { IncidentsView } from "./components/IncidentsView";
 import { DeploymentsView } from "./components/DeploymentsView";
 import { HarnessesView } from "./components/HarnessesView";
@@ -9,6 +10,7 @@ import { InventoryView } from "./components/InventoryView";
 import type { AssuranceState, Harness, MapData, ManagedStatus } from "./types";
 
 const TABS = [
+  ["topology", "Topology"],
   ["map", "US map"],
   ["incidents", "Incidents"],
   ["deployments", "Deployments"],
@@ -20,7 +22,7 @@ type Tab = (typeof TABS)[number][0];
 type User = { name: string; role: string; partner_id?: string | null };
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("map");
+  const [tab, setTab] = useState<Tab>("topology");
   const [mapData, setMapData] = useState<MapData | null>(null);
   const [assurance, setAssurance] = useState<AssuranceState | null>(null);
   const [managed, setManaged] = useState<ManagedStatus | null>(null);
@@ -167,7 +169,6 @@ export default function App() {
             </button>
           )}
           <a href="/partner.html">Partner portal</a>
-          <a href="/">Classic console</a>
         </div>
         {signIn && !user && (
           <form className="signin" onSubmit={submitSignIn}>
@@ -178,6 +179,7 @@ export default function App() {
         )}
       </header>
       <main className="content">
+        {tab === "topology" && <TopologyView data={mapData} assurance={assurance} />}
         {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} />}
         {tab === "incidents" && (
           <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite} userName={user?.name ?? null} />

@@ -191,7 +191,7 @@ Tools are `list_resources`, `get_resource`, `get_incident` and `check_probe`. Ev
 
 ## Arena console (React + US map)
 
-The React/Vite console is served at `/app/` from the committed `frontend/dist`. Rebuild it with:
+The React/Vite console is served at `/app/` from the committed `frontend/dist`, and `/` redirects there. Rebuild it with:
 
 ```sh
 cd frontend
@@ -199,9 +199,13 @@ npm install
 npm run build
 ```
 
-MapLibre renders the bundled `us-atlas` state outlines, a graticule and state labels (no tile server), clustered gNodeBs and C-RANs with live probe health. Inventory links are drawn as deck.gl arcs and faulted gNodeBs pulse; layer toggles, search/locate, a C-RAN list, the selected-C-RAN highlight and **Reset view** drive the view. Click a C-RAN to fit its cells, or the map and choose **Add gNodeB here**; the form sends a TMF652 order and the map refreshes when the gNodeB comes up. `/api/map` also returns links and per-C-RAN children, and the national inventory (100 C-RANs, 1,005 gNodeBs, 3,415 links) serves in about 0.18 s.
+The default **Topology** tab shows the managed network end to end: the 5G core with its network functions, each C-RAN with its UPF and edge app, every gNodeB with live probe counts, and every UE as a chip with its IMSI tail and tunnel address. Faulted gNodeBs and their UEs turn red as the probes fail.
 
-Tabs are Map, Incidents, Deployments, Harnesses, Inventory and Configuration. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
+Tabs are Topology, US map, Incidents, Deployments, Harnesses, Inventory and Configuration. **Deployments** lists the managed stack with a UE table per gNodeB. **Inventory** includes UEs and UE blocks, human-readable kinds and parent links. The **US map** shows one marker per managed site at metro scale (a national feed still draws each C-RAN); select a C-RAN in the side list to see its cells. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
+
+**Data:** `/api/ues` reads the saved managed deployment when one exists (falling back to the legacy Compose inventory otherwise), and `/api/map` carries `ue`/`ue_block` entities plus per-gNodeB health from the managed sample, so the console no longer depends on the removed Compose lab.
+
+`frontend/scripts/ui-review.mjs` captures every tab and reports console errors and horizontal overflow; `show-shot.mjs` captures a page and measures FPS.
 
 **Roles:** use **Sign in** with a bearer token created through `/api/auth/users`. Operator and admin sessions can write; viewer and partner sessions are read-only. Without a token the page uses the local operator console header. Write endpoints accept the local console or an operator/admin token (`operator_write`), and user creation requires local or admin access (`admin_write`).
 

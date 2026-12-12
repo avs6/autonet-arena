@@ -13,6 +13,13 @@ export type MapEntity = {
   cells?: number;
   children?: number;
   tac?: number;
+  ues?: number;
+  imsis?: string[];
+  imsi?: string;
+  gnb?: string;
+  ue_ip?: string | null;
+  count?: number;
+  first_imsi?: string | null;
 };
 
 export type MapLink = {
@@ -33,6 +40,28 @@ export type ManagedCran = {
   expected?: number;
   status?: string;
   children?: number;
+  ues?: number;
+};
+export type UeRow = {
+  id: string;
+  name: string;
+  imsi?: string | null;
+  gnb: string;
+  cran?: string | null;
+  upf?: string | null;
+  state: string;
+  registered?: boolean | null;
+  pdu_session?: boolean | null;
+  ue_ip?: string | null;
+  probe_at?: string | null;
+  probe?: { status?: string; http_status?: number; elapsed_ms?: number; interface?: string };
+};
+export type Fleet = {
+  revision: number;
+  sampled_at?: string | null;
+  summary: { ues: number; registered: number; probes_ok: number; fault: number; pending: number };
+  ues: UeRow[];
+  gnbs: { id: string; managed: boolean; status: string; expected: number; healthy: number; fault: number }[];
 };
 
 export type MapData = {
