@@ -11,14 +11,36 @@ export type MapEntity = {
   cran?: string;
   nf_type?: string;
   cells?: number;
+  children?: number;
   tac?: number;
+};
+
+export type MapLink = {
+  id: string;
+  type: string;
+  a: string;
+  b: string;
+  from: [number, number];
+  to: [number, number];
+};
+
+export type ManagedCran = {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  healthy?: number;
+  expected?: number;
+  status?: string;
+  children?: number;
 };
 
 export type MapData = {
   revision: number;
   entities: MapEntity[];
+  links: MapLink[];
   counts: Record<string, number>;
-  managed_crans: { id: string; name: string; lat: number; lon: number }[];
+  managed_crans: ManagedCran[];
 };
 
 export type Symptom = {

@@ -170,9 +170,11 @@ npm install
 npm run build
 ```
 
-MapLibre renders the bundled `us-atlas` state outlines (no tile server), clustered gNodeBs, C-RANs with live probe health and a drill-down panel. Click the map, then **Add gNodeB here**; the form sends a TMF652 order and the map refreshes when the gNodeB comes up. Tabs are Map, Incidents, Deployments, Harnesses and Inventory; the header follows `/ws/live` probe counts, and Configuration and the partner portal are linked. The classic console remains at `/`.
+MapLibre renders the bundled `us-atlas` state outlines, a graticule and state labels (no tile server), clustered gNodeBs and C-RANs with live probe health. Inventory links are drawn as deck.gl arcs and faulted gNodeBs pulse; layer toggles, search/locate, a C-RAN list, the selected-C-RAN highlight and **Reset view** drive the view. Click a C-RAN to fit its cells, or the map and choose **Add gNodeB here**; the form sends a TMF652 order and the map refreshes when the gNodeB comes up. `/api/map` also returns links and per-C-RAN children, and the national inventory (100 C-RANs, 1,005 gNodeBs, 3,415 links) serves in about 0.18 s.
 
-Remaining M6: PMTiles/deck.gl basemap and flow animation, role-gated views, and a measured 60 fps run at national inventory size.
+Tabs are Map, Incidents, Deployments, Harnesses and Inventory; the header follows `/ws/live` probe counts, and Configuration and the partner portal are linked. The classic console remains at `/`.
+
+Remaining M6: an optional PMTiles/raster basemap, role-gated views, and a measured 60 fps browser run at national inventory size.
 
 ## Start the browser console
 

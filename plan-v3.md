@@ -206,7 +206,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | 3 TM Forum tier 1 | 🚧 partial: live tier-1 facade (639/642/656/652/688 + 634/673/675, TMF630); console managed edits now use TMF652; CTK pending |
 | 4 Faults/chaos/assurance/L3-L4 | ✅ **complete for the single-region lab**: all 22 mechanisms, assurance core/API, L3/L4, scorecards, persistence, production rollback, probe correlation; `deploy/m4_acceptance.py` passes. Multi-region live is deferred to scale (D20); CTK is M3. |
 | 5 Harness + partner portal | ✅ core complete: contract v1, HTTP+MCP gateway, `rules`/`deepagents`/`remote` adapters, registry, A/B replay, partner portal + users/roles. Remaining: wire the live investigation to the registry picker; push event streaming. |
-| 6 React console + US map | 🚧 partial: React/Vite console at `/app` with MapLibre US map, clustered gNodeBs, C-RAN drill-down, click-to-add via TMF652, incidents/deployments/harnesses/inventory, live probe header. Remaining: PMTiles/deck.gl animation, role-gated views, measured 60 fps at national size. |
+| 6 React console + US map | 🚧 partial: React/Vite console at `/app` with a polished MapLibre US map (state outlines/labels/graticule, clustered gNodeBs, C-RAN drill-down, deck.gl link arcs and fault pulses, toggles/search/list/reset), click-to-add via TMF652, incidents/deployments/harnesses/inventory, live probe header. Remaining: optional PMTiles/raster basemap, role-gated views, measured 60 fps at national size. |
 | 7 Expo show app | not started |
 | 8 On-prem scale-out | not started |
 | 9 Data platform | not started |
@@ -490,7 +490,9 @@ React/TS/Vite workspace with shared map/theme/API packages; PMTiles basemap; map
 
 **Live evidence:** `/app/` and its JS asset returned 200; a map-style add order for `map-demo-1` completed and appeared on the map at the C-RAN location (`32.849, -96.970`, source managed); a delete order removed it. 138 unit tests pass.
 
-**Remaining:** PMTiles basemap and deck.gl flow/evidence animation, role-gated views, measured 60 fps at national inventory size, and parity for the settings/lab/fault panels (linked to `/config.html`).
+**Map polish (2026-12-11):** state outlines plus a graticule and state labels; deck.gl `ArcLayer` for inventory links and a pulsing `ScatterplotLayer` on faulted gNodeBs; layer toggles for C-RANs/gNodeBs/NFs/links; search/locate, a C-RAN list with health, a selected-C-RAN ring, cell fit and reset. `/api/map` returns link geometry and per-C-RAN children; the national inventory feed (5 regions, 100 C-RANs, 1,005 gNodeBs, 3,415 links) is 820 KB and 0.18 s at the API.
+
+**Remaining:** an optional PMTiles/raster basemap, role-gated views, a measured 60 fps browser run at national size, and parity for the settings/lab/fault panels (linked to `/config.html`).
 
 ### 5.7 Phase 6 — Milestone 7, expo show app (target: 2–3 weeks)
 
@@ -637,3 +639,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | M5 started: contract v1 schemas, read-only HTTP + MCP tool gateway with scope/budget/expiry, deterministic `rules` adapter passing the conformance kit, contract/conformance/token endpoints. Live smoke passed; 130 unit tests pass. |
 | 2026-12-11 | M5 core complete: `deepagents` v1 fallback, remote adapter, persistent registry, A/B replay + run ledger, users/roles, partner portal and own-runs-only API, console harness/replay panel. Live replay rules vs deepagents both diagnosed with agreement; partner isolation verified. 137 unit tests pass. |
 | 2026-12-11 | M6 started: React/Vite console at `/app/`, `/api/map` feed, MapLibre US map with clustered gNodeBs and C-RAN drill-down, click-to-add via TMF652, incident/deployment/harness/inventory tabs, live probe header. Live add/delete appeared on the map. 138 unit tests pass. PMTiles/flow animation, roles and national-size performance remain. |
+| 2026-12-11 | M6 map polish: state labels/graticule, deck.gl link arcs and fault pulses, layer toggles, search/locate, C-RAN list/selection/reset; `/api/map` link geometry and children. National feed 100 C-RAN / 1,005 gNB / 3,415 links in 0.18 s. |
