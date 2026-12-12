@@ -243,6 +243,11 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
     """Generate the managed laptop inventory the orchestrator can deploy."""
     location = next(row["location"] for row in metro_records()
                     if row["name"].startswith("Dallas-Fort Worth"))
+    rng = random.Random(scenario.seed)
+    cran_locations = {
+        cran_id: nearby(location, 3.0, rng, min_radius_km=1.0)
+        for cran_id in MANAGED_CRANS
+    }
     dnn_id = "dnn-internet"
     entities = [
         Region(id="region-lab", name="Lab region", location=location),
@@ -259,7 +264,7 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
         edge_id = f"edge-{cran_id}"
         entities.extend([
             CranSite(id=cran_id, name=f"{cran_id} C-RAN", region_id="region-lab",
-                     core_site_id="core-lab", tac=tac, location=location),
+                     core_site_id="core-lab", tac=tac, location=cran_locations[cran_id]),
             Link(id=f"link-backhaul-{cran_id}", name=f"{cran_id} backhaul", a=cran_id,
                  b="core-lab", link_type="backhaul"),
             NetworkFunction(id=upf_id, name=f"{cran_id} UPF", nf_type="UPF", site_id=cran_id,
@@ -267,7 +272,8 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
             Link(id=f"link-n4-{cran_id}", name=f"{cran_id} N4", a=upf_id,
                  b="nf-smf", link_type="N4"),
             EdgeApp(id=edge_id, name=f"{cran_id} edge", site_id=cran_id, dnn_id=dnn_id,
-                    endpoint=f"http://{edge_id}.internal/health", location=location),
+                    endpoint=f"http://{edge_id}.internal/health",
+                    location=cran_locations[cran_id]),
             Link(id=f"link-n6-{cran_id}", name=f"{cran_id} N6", a=upf_id,
                  b=edge_id, link_type="N6"),
         ])
@@ -284,11 +290,13 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
         site_id = f"site-{key}"
         gnb_id = f"gnb-{key}"
         tac = MANAGED_CRANS[cran_id]
+        site_location = nearby(cran_locations[cran_id], 2.0, rng, min_radius_km=0.4)
         imsis = [str(IMSI_RANGES[key] + offset) for offset in range(count)]
         entities.extend([
-            CellSite(id=site_id, name=f"{key} cell site", cran_site_id=cran_id, location=location),
+            CellSite(id=site_id, name=f"{key} cell site", cran_site_id=cran_id,
+                     location=site_location),
             GNodeB(id=gnb_id, name=f"{key} gNodeB", cell_site_id=site_id, cu_site_id=cran_id,
-                   gnb_id=numeric, plmn="99970", tac=tac, location=location),
+                   gnb_id=numeric, plmn="99970", tac=tac, location=site_location),
             Cell(id=f"cell-{key}", name=f"{key} cell", gnb_id=gnb_id, nci=numeric << 4, tac=tac),
             Link(id=f"link-fh-{key}", name=f"{key} fronthaul", a=site_id, b=cran_id,
                  link_type="fronthaul"),
@@ -301,7 +309,7 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
                 Subscriber(id=f"sub-{imsi}", name=f"Synthetic subscriber {imsi}",
                            imsi=imsi, dnn_ids=[dnn_id]),
                 UE(id=f"ue-{imsi}", name=f"UE-{imsi}", subscriber_id=f"sub-{imsi}",
-                   gnb_id=gnb_id, location=location),
+                   gnb_id=gnb_id, location=nearby(site_location, 0.35, rng)),
             ])
         entities.append(UeBlock(id=f"ue-block-{key}", name=f"{key} UE block", gnb_id=gnb_id,
                                 first_imsi=imsis[0], count=count))

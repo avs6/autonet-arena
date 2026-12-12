@@ -16,6 +16,22 @@ const BASEMAP_TILES = ENV.VITE_BASEMAP_TILES as string | undefined;
 const BASEMAP_STYLE = ENV.VITE_BASEMAP_STYLE_URL as string | undefined;
 const PMTILES_URL = ENV.VITE_PMTILES_URL as string | undefined;
 const HAS_BASEMAP = Boolean(BASEMAP_STYLE || BASEMAP_TILES || PMTILES_URL);
+
+const BASEMAPS = {
+  streets: {
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
+  },
+  dark: {
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
+  },
+  satellite: {
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Esri, Maxar, Earthstar Geographics",
+  },
+} as const;
+type BasemapKey = keyof typeof BASEMAPS;
 if (PMTILES_URL) {
   try {
     maplibregl.addProtocol("pmtiles", new Protocol().tile as any);
@@ -48,34 +64,11 @@ function centroid(geometry: any): [number, number] {
   return [sum[0] / points.length, sum[1] / points.length];
 }
 
-/** Co-located gNodeBs fan out around their C-RAN so each one is visible. */
+/** Each entity is drawn at its inventory coordinate. */
 function displayPositions(data: MapData | null): Map<string, [number, number]> {
   const positions = new Map<string, [number, number]>();
-  if (!data) return positions;
-  const gnbsByCran = new Map<string, MapEntity[]>();
-  for (const entity of data.entities) {
-    if (entity.kind !== "gnb") {
-      positions.set(entity.id, [entity.lon, entity.lat]);
-      continue;
-    }
-    const key = entity.cran ?? entity.id;
-    if (!gnbsByCran.has(key)) gnbsByCran.set(key, []);
-    gnbsByCran.get(key)!.push(entity);
-  }
-  for (const [cranId, group] of gnbsByCran) {
-    const cran = data.entities.find(entity => entity.id === cranId);
-    const base: [number, number] = cran ? [cran.lon, cran.lat] : [group[0].lon, group[0].lat];
-    if (group.length === 1) {
-      positions.set(group[0].id, [group[0].lon, group[0].lat]);
-      continue;
-    }
-    group.forEach((gnb, index) => {
-      const angle = (index / group.length) * Math.PI * 2 - Math.PI / 2;
-      positions.set(gnb.id, [
-        base[0] + Math.cos(angle) * 0.085,
-        base[1] + Math.sin(angle) * 0.07,
-      ]);
-    });
+  for (const entity of data?.entities ?? []) {
+    positions.set(entity.id, [entity.lon, entity.lat]);
   }
   return positions;
 }
@@ -83,10 +76,7 @@ function displayPositions(data: MapData | null): Map<string, [number, number]> {
 function deckLayers(data: MapData | null, positions: Map<string, [number, number]>,
                     pulse: number, selectedId: string | null) {
   const gnbs = (data?.entities ?? []).filter(entity => entity.kind === "gnb");
-  const managedMode = (data?.managed_crans.length ?? 0) > 0 && gnbs.length <= 40;
-  const faults = managedMode
-    ? (data?.entities ?? []).filter(entity => entity.kind === "cran_site" && entity.status === "fault")
-    : gnbs.filter(entity => entity.status === "fault");
+  const faults = gnbs.filter(entity => entity.status === "fault");
   const children = selectedId && data
     ? data.entities.filter(entity => entity.kind === "gnb" && entity.cran === selectedId).map(item => item.id)
     : [];
@@ -117,7 +107,7 @@ type Props = {
   canWrite: boolean;
 };
 
-type LayerKey = "crans" | "gnbs" | "nfs" | "links";
+type LayerKey = "crans" | "gnbs" | "ues" | "nfs" | "links";
 
 function nearestCran(data: MapData, lat: number, lng: number) {
   return data.managed_crans.reduce((best, cran) => {
@@ -141,8 +131,12 @@ export function MapView({ data, onAdd, canWrite }: Props) {
   const [busy, setBusy] = useState(false);
   const [pulse, setPulse] = useState(0);
   const [query, setQuery] = useState("");
+  const [basemap, setBasemap] = useState<BasemapKey>(() => {
+    const saved = localStorage.getItem("arenaBasemap") as BasemapKey | null;
+    return saved && saved in BASEMAPS ? saved : "streets";
+  });
   const [show, setShow] = useState<Record<LayerKey, boolean>>({
-    crans: true, gnbs: true, nfs: true, links: true,
+    crans: true, gnbs: true, ues: true, nfs: true, links: true,
   });
   dataRef.current = data;
 
@@ -155,7 +149,6 @@ export function MapView({ data, onAdd, canWrite }: Props) {
     if (!next) return;
     const positions = displayPositions(next);
     const gnbs = next.entities.filter(entity => entity.kind === "gnb");
-    const managedMode = next.managed_crans.length > 0 && gnbs.length <= 40;
     const collection = (kind: string) => ({
       type: "FeatureCollection",
       features: next.entities.filter(entity => entity.kind === kind).map(entity => ({
@@ -165,7 +158,8 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       })),
     });
     (map.getSource("crans") as any)?.setData(collection("cran_site"));
-    (map.getSource("gnbs") as any)?.setData(managedMode ? EMPTY : collection("gnb"));
+    (map.getSource("gnbs") as any)?.setData(collection("gnb"));
+    (map.getSource("ues") as any)?.setData(collection("ue"));
     (map.getSource("nfs") as any)?.setData({
       type: "FeatureCollection",
       features: next.entities
@@ -194,15 +188,15 @@ export function MapView({ data, onAdd, canWrite }: Props) {
         }],
       });
     }
-    if (!fitted.current && next.managed_crans.length > 6) {
+    if (!fitted.current && next.managed_crans.length) {
       fitted.current = true;
       const points = next.entities.filter(entity =>
-        entity.source === "managed" && entity.kind === "cran_site");
+        entity.source === "managed" && ["gnb", "ue"].includes(entity.kind));
       if (points.length) {
         const lons = points.map(entity => entity.lon);
         const lats = points.map(entity => entity.lat);
         map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-          { padding: 140, maxZoom: 6, duration: 600 });
+          { padding: 80, maxZoom: 13.5, duration: 700 });
       }
     }
   }
@@ -215,32 +209,29 @@ export function MapView({ data, onAdd, canWrite }: Props) {
     const positions = displayPositions(next);
     const gnbs = next.entities.filter(entity => entity.kind === "gnb");
     const crans = next.entities.filter(entity => entity.kind === "cran_site");
-    const managedMode = next.managed_crans.length > 0 && gnbs.length <= 40;
-    if (managedMode && crans.length) {
-      const lat = crans.reduce((sum, cran) => sum + cran.lat, 0) / crans.length;
-      const lon = crans.reduce((sum, cran) => sum + cran.lon, 0) / crans.length;
-      const element = document.createElement("div");
-      element.className = "map-node-label cran";
-      element.textContent = `Managed lab · ${crans.length} C-RANs · ${gnbs.length} gNBs · ` +
-        `${next.entities.filter(entity => entity.kind === "ue").length} UEs`;
-      labelMarkers.current.push(new Marker({ element, anchor: "bottom", offset: [0, -12] })
-        .setLngLat([lon, lat]).addTo(map));
-    } else if (zoom >= 4.5) {
+    if (zoom >= 11 && gnbs.length <= 60) {
+      for (const gnb of gnbs) {
+        const element = document.createElement("div");
+        element.className = `map-node-label gnb ${gnb.status ?? ""}`;
+        element.innerHTML = `<b>${gnb.id}</b><span>${gnb.ues ?? 0} UEs</span>`;
+        labelMarkers.current.push(new Marker({ element, anchor: "bottom", offset: [0, -10] })
+          .setLngLat(positions.get(gnb.id) ?? [gnb.lon, gnb.lat]).addTo(map));
+      }
+    } else if (zoom >= 4.5 && zoom < 11 && crans.length <= 30) {
       for (const cran of crans) {
         const element = document.createElement("div");
         element.className = "map-node-label cran";
         element.textContent = `${cran.id} · ${cran.healthy ?? 0}/${cran.expected ?? 0}`;
-        labelMarkers.current.push(new Marker({ element, anchor: "bottom", offset: [0, -14] })
+        labelMarkers.current.push(new Marker({ element, anchor: "bottom", offset: [0, -12] })
           .setLngLat(positions.get(cran.id) ?? [cran.lon, cran.lat]).addTo(map));
       }
     }
-    if (!managedMode && zoom >= 6.5) {
-      for (const gnb of next.entities.filter(entity => entity.kind === "gnb")) {
-        const element = document.createElement("div");
-        element.className = `map-node-label gnb ${gnb.status ?? ""}`;
-        element.innerHTML = `<b>${gnb.id}</b><span>${gnb.ues ?? 0} UEs</span>`;
-        labelMarkers.current.push(new Marker({ element, anchor: "top" })
-          .setLngLat(positions.get(gnb.id) ?? [gnb.lon, gnb.lat]).addTo(map));
+  }
+
+  function applyBasemap(map: MLMap, name: BasemapKey) {
+    for (const key of Object.keys(BASEMAPS)) {
+      if (map.getLayer(`basemap-${key}`)) {
+        map.setLayoutProperty(`basemap-${key}`, "visibility", key === name ? "visible" : "none");
       }
     }
   }
@@ -249,7 +240,7 @@ export function MapView({ data, onAdd, canWrite }: Props) {
     const map = mapRef.current;
     if (!map) return;
     const groups: Record<LayerKey, string[]> = {
-      crans: ["crans"], gnbs: ["gnbs"], nfs: ["nfs"], links: ["links"],
+      crans: ["crans"], gnbs: ["gnbs"], ues: ["ues"], nfs: ["nfs"], links: ["links"],
     };
     for (const key of Object.keys(groups) as LayerKey[]) {
       for (const id of groups[key]) {
@@ -269,7 +260,8 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       },
       center: [-98, 39],
       zoom: 3.6,
-      attributionControl: false,
+      maxZoom: 19,
+      attributionControl: { compact: true },
     } as any);
     mapRef.current = map;
     map.on("load", () => {
@@ -288,18 +280,37 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       map.addLayer({ id: "state-borders", type: "line", source: "states",
         paint: { "line-color": "#2f4034", "line-width": 0.8 } } as any);
 
+      for (const [key, spec] of Object.entries(BASEMAPS)) {
+        map.addSource(`basemap-${key}`, {
+          type: "raster", tiles: [spec.tiles], tileSize: 256,
+          attribution: spec.attribution, maxzoom: 19,
+        } as any);
+        map.addLayer({
+          id: `basemap-${key}`, type: "raster", source: `basemap-${key}`,
+          layout: { visibility: key === basemap ? "visible" : "none" },
+        } as any);
+      }
+
       map.addSource("links", { type: "geojson", data: EMPTY } as any);
       map.addLayer({ id: "links", type: "line", source: "links",
         paint: { "line-color": "#4aa3ff", "line-width": 0.8,
           "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.12, 6, 0.5] } } as any);
       map.addSource("crans", { type: "geojson", data: EMPTY } as any);
-      map.addLayer({ id: "crans", type: "circle", source: "crans",
-        paint: { "circle-radius": ["case", ["==", ["get", "source"], "managed"], 12, 7],
+      map.addLayer({ id: "crans", type: "circle", source: "crans", maxzoom: 12,
+        paint: { "circle-radius": 9,
           "circle-color": COLOR, "circle-stroke-width": 2, "circle-stroke-color": "#071019" } } as any);
       map.addSource("gnbs", { type: "geojson", data: EMPTY } as any);
-      map.addLayer({ id: "gnbs", type: "circle", source: "gnbs",
-        paint: { "circle-radius": 6, "circle-color": COLOR,
-          "circle-stroke-width": 1.5, "circle-stroke-color": "#071019" } } as any);
+      map.addLayer({ id: "gnbs", type: "circle", source: "gnbs", minzoom: 7,
+        paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 4, 13, 8],
+          "circle-color": COLOR, "circle-stroke-width": 1.5, "circle-stroke-color": "#071019" } } as any);
+      map.addSource("ues", { type: "geojson", data: EMPTY } as any);
+      map.addLayer({ id: "ues", type: "circle", source: "ues", minzoom: 10.5,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 2.5, 16, 6],
+          "circle-color": ["match", ["get", "status"],
+            "healthy", "#5bb8ff", "fault", "#ff5c5c", "pending", "#f5b942", "#8a9bb0"],
+          "circle-stroke-width": 1, "circle-stroke-color": "#071019",
+        } } as any);
       map.addSource("nfs", { type: "geojson", data: EMPTY } as any);
       map.addLayer({ id: "nfs", type: "circle", source: "nfs",
         paint: { "circle-radius": 4, "circle-color": "#4aa3ff",
@@ -325,8 +336,18 @@ export function MapView({ data, onAdd, canWrite }: Props) {
             `${properties.ues ?? 0} UEs · ${properties.healthy}/${properties.expected} probes`)
           .addTo(map);
       });
+      map.on("click", "ues", (event: any) => {
+        const item = event.features?.[0];
+        if (!item) return;
+        const properties = item.properties as MapEntity;
+        new maplibregl.Popup().setLngLat(event.lngLat)
+          .setHTML(`<strong>${properties.imsi ?? properties.id}</strong><br/>` +
+            `${properties.status ?? "pending"} · ${properties.ue_ip ?? "no tunnel"}<br/>` +
+            `on ${properties.gnb ?? ""}`)
+          .addTo(map);
+      });
       map.on("click", (event: any) => setClicked({ lat: event.lngLat.lat, lng: event.lngLat.lng }));
-      for (const layer of ["crans", "gnbs"]) {
+      for (const layer of ["crans", "gnbs", "ues"]) {
         map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
       }
@@ -342,6 +363,11 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       labelMarkers.current = [];
     };
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem("arenaBasemap", basemap);
+    if (mapRef.current) applyBasemap(mapRef.current, basemap);
+  }, [basemap]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -373,7 +399,7 @@ export function MapView({ data, onAdd, canWrite }: Props) {
 
   function selectCran(entity: MapEntity) {
     setSelected(entity);
-    mapRef.current?.flyTo({ center: [entity.lon, entity.lat], zoom: 8 });
+    mapRef.current?.flyTo({ center: [entity.lon, entity.lat], zoom: 12.5 });
   }
 
   function locate() {
@@ -383,25 +409,29 @@ export function MapView({ data, onAdd, canWrite }: Props) {
       entity.id.toLowerCase().includes(needle) || entity.name.toLowerCase().includes(needle)
       || (entity.imsi ?? "").includes(needle));
     if (!hit) return;
-    const cran = hit.kind === "cran_site" ? hit
-      : data.entities.find(entity => entity.id === (hit.cran ?? hit.gnb));
-    if (cran) selectCran(cran);
-    else mapRef.current?.flyTo({ center: [hit.lon, hit.lat], zoom: 8 });
+    if (hit.kind === "cran_site") {
+      selectCran(hit);
+      return;
+    }
+    mapRef.current?.flyTo({
+      center: [hit.lon, hit.lat],
+      zoom: hit.kind === "ue" ? 16.5 : 14,
+    });
   }
 
   function resetView() {
     const map = mapRef.current;
     if (!map || !data) return;
     const points = data.entities.filter(entity =>
-      entity.source === "managed" && entity.kind === "cran_site");
+      entity.source === "managed" && ["gnb", "ue"].includes(entity.kind));
     if (!points.length) {
-      map.flyTo({ center: [-98, 39], zoom: 3.4 });
+      map.flyTo({ center: [-98, 39], zoom: 3.6 });
       return;
     }
     const lons = points.map(entity => entity.lon);
     const lats = points.map(entity => entity.lat);
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-      { padding: 140, maxZoom: 8.2, duration: 600 });
+      { padding: 80, maxZoom: 13.5, duration: 600 });
   }
 
   function toggle(key: LayerKey) {
@@ -442,7 +472,6 @@ export function MapView({ data, onAdd, canWrite }: Props) {
     .filter(entity => entity.kind === "cran_site")
     .sort((left, right) => left.id.localeCompare(right.id));
   const gnbs = data?.entities.filter(entity => entity.kind === "gnb") ?? [];
-  const managedMode = (data?.managed_crans.length ?? 0) > 0 && gnbs.length <= 40;
   const selectedChildren = selected
     ? gnbs.filter(gnb => gnb.cran === selected.id)
     : [];
@@ -459,11 +488,18 @@ export function MapView({ data, onAdd, canWrite }: Props) {
             Add gNodeB
           </button>
           <button type="button" className="button secondary" onClick={resetView}>Fit</button>
+          <select value={basemap} onChange={event => setBasemap(event.target.value as BasemapKey)}
+            aria-label="Basemap">
+            <option value="streets">Streets</option>
+            <option value="dark">Dark</option>
+            <option value="satellite">Satellite</option>
+          </select>
           <div className="map-toggles">
-            {(["crans", "gnbs", "nfs", "links"] as LayerKey[]).map(key => (
+            {(["crans", "gnbs", "ues", "nfs", "links"] as LayerKey[]).map(key => (
               <label key={key} className="toggle">
                 <input type="checkbox" checked={show[key]} onChange={() => toggle(key)} />
-                {key === "crans" ? "C-RANs" : key === "gnbs" ? "gNodeBs" : key === "nfs" ? "NFs" : "Links"}
+                {key === "crans" ? "C-RANs" : key === "gnbs" ? "gNodeBs" : key === "ues" ? "UEs"
+                  : key === "nfs" ? "NFs" : "Links"}
               </label>
             ))}
           </div>
@@ -473,7 +509,7 @@ export function MapView({ data, onAdd, canWrite }: Props) {
           <span><i className="dot healthy" /> healthy</span>
           <span><i className="dot fault" /> fault</span>
           <span><i className="dot pending" /> pending</span>
-          <span className="muted">One marker per managed site; open Topology for cells and UEs.</span>
+          <span className="muted">Blue dots are UEs; click any dot for details.</span>
         </div>
         {form && (
           <form className="map-form" onSubmit={submit}>

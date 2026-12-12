@@ -201,7 +201,7 @@ npm run build
 
 The default **Topology** tab shows the managed network end to end: the 5G core with its network functions, each C-RAN with its UPF and edge app, every gNodeB with live probe counts, and every UE as a chip with its IMSI tail and tunnel address. Faulted gNodeBs and their UEs turn red as the probes fail.
 
-Tabs are Topology, US map, Incidents, Deployments, Harnesses, Inventory and Configuration. **Deployments** lists the managed stack with a UE table per gNodeB. **Inventory** includes UEs and UE blocks, human-readable kinds and parent links. The **US map** shows one marker per managed site at metro scale (a national feed still draws each C-RAN); select a C-RAN in the side list to see its cells. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
+Tabs are Topology, US map, Incidents, Deployments, Harnesses, Inventory and Configuration. **Deployments** lists the managed stack with a UE table per gNodeB. **Inventory** includes UEs and UE blocks, human-readable kinds and parent links. The **US map** is street level for the managed lab: each gNodeB is a labelled green dot and every UE a blue dot at its inventory coordinate, with click popups (IMSI, tunnel, state); national feeds fall back to C-RAN markers. The Configuration tab embeds `/config.html` (agent settings, lab profiles, fault library) until those panels are ported natively. The header follows `/ws/live` counts and prefers the managed probe count.
 
 **Data:** `/api/ues` reads the saved managed deployment when one exists (falling back to the legacy Compose inventory otherwise), and `/api/map` carries `ue`/`ue_block` entities plus per-gNodeB health from the managed sample, so the console no longer depends on the removed Compose lab.
 
@@ -209,7 +209,9 @@ Tabs are Topology, US map, Incidents, Deployments, Harnesses, Inventory and Conf
 
 **Roles:** use **Sign in** with a bearer token created through `/api/auth/users`. Operator and admin sessions can write; viewer and partner sessions are read-only. Without a token the page uses the local operator console header. Write endpoints accept the local console or an operator/admin token (`operator_write`), and user creation requires local or admin access (`admin_write`).
 
-**Basemap:** the default is the offline `us-atlas` outline. To use tiles, rebuild with `VITE_BASEMAP_TILES` (raster XYZ), `VITE_BASEMAP_STYLE_URL` (a full MapLibre style) or `VITE_PMTILES_URL` (the bundled `pmtiles` protocol). No tile archive is committed.
+**Basemap:** the map uses online Esri raster tiles (keyless) with three choices in the toolbar — **Streets**, **Dark** and **Satellite** — persisted in `localStorage`. Attribution is shown on the map. Without network access the bundled `us-atlas` state outlines remain underneath as an offline fallback. `VITE_BASEMAP_TILES`, `VITE_BASEMAP_STYLE_URL` and `VITE_PMTILES_URL` still override the default tiles at build time.
+
+The scenario spreads the managed lab over a few kilometres around Dallas (C-RANs, gNodeBs and UEs each have their own coordinate), so the street map shows a real topology instead of one stacked point.
 
 **Measured:** 122.6 fps in headless Edge at 1920×1080 with the national feed (100 C-RANs, 1,008 gNodeBs, 3,430 links) under software WebGL. Target hardware should be at least as fast. The classic console remains at `/`.
 

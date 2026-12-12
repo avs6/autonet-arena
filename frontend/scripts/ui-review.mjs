@@ -32,7 +32,7 @@ const tabs = [
 ];
 for (const [key, label] of tabs) {
   await page.getByRole("button", { name: new RegExp(`^${label}`) }).click();
-  await page.waitForTimeout(key === "map" ? 2600 : 1200);
+  await page.waitForTimeout(key === "map" ? 6000 : 1200);
   await page.screenshot({ path: `${out}-${key}.png` });
   const metrics = await page.evaluate(() => ({
     docScroll: document.documentElement.scrollWidth,
