@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -26,6 +27,36 @@ from anl4.orchestrator.managed_core import ManagedCore, ng_setup_ready
 ROOT = Path(__file__).resolve().parents[2]
 DESIGNS = ROOT / ".anl4-runtime" / "deployments"
 ASSURANCE_RUNTIME = ROOT / ".anl4-runtime" / "assurance"
+
+
+def chaos_targets(design: dict, faults) -> dict[str, int]:
+    """Targets for one fault class. Mixed classes are rejected."""
+    faults = list(faults)
+    if not faults:
+        raise ValueError("Choose at least one chaos fault")
+    classes = set()
+    for fault in faults:
+        if fault in {"gnb-down", "n3-blackhole"}:
+            classes.add("gnb")
+        elif fault == "upf-down":
+            classes.add("upf")
+        elif fault == "edge-down":
+            classes.add("edge")
+        elif fault == "n6-route-lost":
+            classes.add("site")
+        else:
+            raise ValueError(f"Unsupported live fault: {fault}")
+    if len(classes) > 1:
+        raise ValueError("Run one fault class per chaos session")
+    if "gnb" in classes:
+        return {cell["id"]: cell["ues"]
+                for site in design["sites"] for cell in site["cells"]}
+    if "upf" in classes:
+        return {f"{site['id']}-upf": 0 for site in design["sites"]}
+    if "edge" in classes:
+        return {f"{site['id']}-edge": 0 for site in design["sites"]}
+    return {site["id"]: sum(cell["ues"] for cell in site["cells"])
+            for site in design["sites"]}
 
 
 class AssuranceState:
@@ -115,8 +146,7 @@ class AssuranceState:
         design = self.design()
         if design is None:
             raise ValueError("No managed deployment is saved")
-        targets = {cell["id"]: cell["ues"]
-                   for site in design["sites"] for cell in site["cells"]}
+        targets = chaos_targets(design, faults)
         scheduler = ChaosScheduler(seed=seed, mean_interval_s=mean_interval_s,
                                    ttl_s=ttl_s, max_concurrent=max_concurrent,
                                    faults=faults)
@@ -204,3 +234,21 @@ class AssuranceState:
             preconditions=[lambda params: "target missing" if not params.get("target") else True,
                            managed_ready],
             apply=restart_nf, verify=verify_nf, rollback=lambda params: None))
+
+        if os.environ.get("ANL4_TEST_ACTIONS") == "1":
+            marker = self.state_dir / "rollback-marker.txt"
+
+            def apply_failure(params):
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text("applied", encoding="utf-8")
+
+            def verify_failure(params):
+                return False
+
+            def rollback(params):
+                marker.write_text("rolled back", encoding="utf-8")
+
+            self.catalog.register(ActionSpec(
+                name="fail_verification", target_kind="test", certified=True,
+                preconditions=[lambda params: True],
+                apply=apply_failure, verify=verify_failure, rollback=rollback))

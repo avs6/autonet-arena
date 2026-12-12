@@ -41,6 +41,7 @@ from anl4.api.lab_profiles import router as lab_profiles_router
 from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
 from anl4.api.assurance import router as assurance_router
 from anl4.api.managed import router as managed_router
+from anl4.assurance.incidents import Symptom
 from anl4.assurance.state import AssuranceState
 from anl4.tmf import TmfService, router as tmf_router
 from anl4.domain.lab_profiles import templates as lab_profile_templates
@@ -310,6 +311,35 @@ async def collect_deployment_telemetry(runtime):
                 sample, os.environ.get("ANL4_TMF_STACK", "anl4-inventory"))
             sample["managed_incident_events"] = runtime.managed_tracker.observe(
                 sample, ready=bool(sample["ue_blocks"]))
+            if os.environ.get("ANL4_ASSURANCE_SYMPTOMS") == "1":
+                symptoms = []
+                for block in sample["ue_blocks"].values():
+                    expected = block.get("expected_ues", 0)
+                    probes = block.get("probe", {}).get("probes", [])
+                    healthy = sum(probe.get("status") == "healthy" for probe in probes)
+                    if expected and healthy < expected:
+                        symptoms.append(Symptom(
+                            type="ue_probe_failure", entity_id=block.get("gnb_id"),
+                            detail=f"{healthy}/{expected} probes healthy"))
+                if symptoms:
+                    runtime.assurance_healthy_streak = 0
+                    try:
+                        runtime.assurance.observe(symptoms)
+                    except Exception:
+                        logger.exception("Assurance symptom ingestion failed")
+                else:
+                    runtime.assurance_healthy_streak = getattr(
+                        runtime, "assurance_healthy_streak", 0) + 1
+                    if runtime.assurance_healthy_streak >= 2:
+                        closed = False
+                        for incident in runtime.assurance.store.list():
+                            if incident.status == "open" and any(
+                                    symptom.type == "ue_probe_failure"
+                                    for symptom in incident.symptoms):
+                                runtime.assurance.store.close(incident.id, "probes recovered")
+                                closed = True
+                        if closed:
+                            runtime.assurance.save()
             await asyncio.to_thread(runtime.telemetry_bus.publish_sample, sample)
             runtime.deployment_telemetry.append(sample)
             runtime.deployment_actual = summarize_sample(sample, runtime.inventory.revision())

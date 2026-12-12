@@ -12,6 +12,15 @@
           <option value="4">L4 · certified actions auto-run</option>
         </select>
       </label>
+      <label>Chaos fault
+        <select id="assurance-fault">
+          <option value="gnb-down">gNodeB down</option>
+          <option value="upf-down">UPF down</option>
+          <option value="edge-down">Edge down</option>
+          <option value="n3-blackhole">N3 blackhole</option>
+          <option value="n6-route-lost">N6 route lost</option>
+        </select>
+      </label>
       <button id="assurance-kill" type="button" class="button secondary">Engage kill switch</button>
       <button id="assurance-start" type="button" class="button secondary">Start chaos</button>
       <button id="assurance-stop" type="button" class="button secondary">Stop chaos</button>
@@ -23,6 +32,7 @@
   const notice = root.querySelector("#assurance-notice");
   const list = root.querySelector("#assurance-incidents");
   const level = root.querySelector("#assurance-level");
+  const fault = root.querySelector("#assurance-fault");
   const kill = root.querySelector("#assurance-kill");
   let state = null;
   let busy = false;
@@ -149,7 +159,8 @@
     });
     root.querySelector("#assurance-start").addEventListener("click", () => act(
       "/api/assurance/chaos/start",
-      {seed: 42, mean_interval_s: 2, ttl_s: 20, max_concurrent: 2, faults: ["gnb-down"]}));
+      {seed: 42, mean_interval_s: 2, ttl_s: 20, max_concurrent: 2,
+       faults: [fault.value]}));
     root.querySelector("#assurance-stop").addEventListener("click", () =>
       act("/api/assurance/chaos/stop", {}));
   }
