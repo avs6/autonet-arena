@@ -3,7 +3,7 @@
   if (!root) return;
   const operator = root.dataset.operator === "true";
   root.innerHTML = `<section class="managed-panel" aria-labelledby="managed-title">
-    <div class="managed-heading"><div><small>LIVE DOCKER TOPOLOGY</small><h2 id="managed-title">Radio access network</h2></div>
+    <div class="managed-heading"><div><small>LIVE DOCKER TOPOLOGY</small><h2 id="managed-title">Managed radio access network</h2></div>
       <strong id="managed-summary" role="status">Connecting…</strong></div>
     <div class="managed-flow" aria-label="Parallel gNodeB paths between the AMF and UPF, with N6 to the edge">
       <div class="managed-nf"><b>AMF</b><small>N2 · SCTP</small></div>
@@ -33,6 +33,8 @@
   let revision = 0;
   let busy = false;
   let connected = false;
+  let managed = false;
+  let polling = false;
   let fleet;
 
   async function api(path, method = "GET", body, rev) {
@@ -51,6 +53,26 @@
     return item;
   }
 
+  async function pollManaged() {
+    if (polling) return;
+    polling = true;
+    try {
+      const data = await api("/api/managed/status");
+      if (data.available) {
+        managed = true;
+        connected = true;
+        fleet = data;
+        refresh();
+      } else {
+        managed = false;
+      }
+    } catch (error) {
+      managed = false;
+    } finally {
+      polling = false;
+    }
+  }
+
   function refresh() {
     if (!fleet) return;
     const {job} = fleet;
@@ -66,24 +88,25 @@
       root.querySelector("#managed-add button").disabled = waiting;
       root.querySelector("#managed-append button").disabled = waiting || !options.length;
     }
-      revision = fleet.revision;
-      const incidentByGnb = new Map(incidents.map(item => [item.gnb_id, item]));
-      const cards = gnbs.map(state => {
-        const {id} = state;
-        const card = node("article", "managed-cell", "");
-        const incident = incidentByGnb.get(id);
-        const failed = incident?.status === "detected" || state.fault > 0 || state.status === "failed";
-        card.dataset.state = failed ? "fault" : state.healthy < state.expected ? "pending" : "healthy";
-        card.append(node("strong", "managed-cell-name", id));
-        const label = state.status === "planned" ? "pending" : state.status;
-        card.append(node("small", "managed-cell-count", `${state.healthy}/${state.expected} UE probes · ${label}`));
-        const dots = node("div", "managed-ue-dots", "");
-        for (let i = 0; i < Math.min(state.expected, 20); i++) {
-          dots.append(node("span", i < state.healthy ? "ue-ok" : i < state.healthy + state.fault ? "ue-fault" : "ue-pending", ""));
-        }
-        card.append(dots);
-        if (operator && state.managed) {
-          const actions = node("div", "managed-cell-actions", "");
+    revision = fleet.revision;
+    const incidentByGnb = new Map(incidents.map(item => [item.gnb_id, item]));
+    const cards = gnbs.map(state => {
+      const {id} = state;
+      const card = node("article", "managed-cell", "");
+      const incident = incidentByGnb.get(id);
+      const failed = incident?.status === "detected" || state.fault > 0 || state.status === "failed";
+      card.dataset.state = failed ? "fault" : state.healthy < state.expected ? "pending" : "healthy";
+      card.append(node("strong", "managed-cell-name", id));
+      const label = state.status === "planned" ? "pending" : state.status;
+      card.append(node("small", "managed-cell-count", `${state.healthy}/${state.expected} UE probes · ${label}`));
+      const dots = node("div", "managed-ue-dots", "");
+      for (let i = 0; i < Math.min(state.expected, 20); i++) {
+        dots.append(node("span", i < state.healthy ? "ue-ok" : i < state.healthy + state.fault ? "ue-fault" : "ue-pending", ""));
+      }
+      card.append(dots);
+      if (operator && state.managed) {
+        const actions = node("div", "managed-cell-actions", "");
+        if (!managed) {
           const stopped = state.observed && state.observed !== "running";
           const fault = node("button", "managed-fault", stopped ? "Restore gNodeB" : "Simulate gNodeB down");
           fault.type = "button";
@@ -93,31 +116,61 @@
             change(`/api/deployments/faults/${encodeURIComponent(id)}`, "POST",
               {action: stopped ? "restore" : "stop"});
           });
-          const remove = node("button", "managed-remove", "Remove");
-          remove.type = "button";
-          remove.disabled = busy || waiting;
-          remove.addEventListener("click", () => {
-            if (!window.confirm(`Remove ${id} and its ${state.expected} UEs from the live lab?`)) return;
-            change(`/api/deployments/expansions/${encodeURIComponent(id)}`, "DELETE", undefined, revision);
-          });
-          actions.append(fault, remove);
-          card.append(actions);
+          actions.append(fault);
         }
-        return card;
-      });
-      cells.replaceChildren(...cards);
-      if (!cards.length) cells.append(node("p", "managed-empty", "No managed cells yet"));
-      const healthy = fleet.summary.probes_ok;
-      const total = fleet.summary.ues;
-      root.querySelector(".managed-flow").dataset.flow = connected && healthy > 0 ? "healthy" : "idle";
-      summary.textContent = connected ? `${healthy}/${total} UE probes · ${gnbs.length} gNodeBs · ${job.status}`
-        : "Live connection interrupted";
-      summary.dataset.state = healthy < total ? "fault" : "healthy";
-      incidentList.replaceChildren(...incidents.slice(0, 3).map(incident =>
-        node("p", incident.status === "recovered" ? "incident-recovered" : "incident-active",
-          incident.status === "recovered"
-            ? `${incident.gnb_id}: recovered · all ${incident.impact.total} UE probes healthy`
-            : `${incident.gnb_id}: detected · ${incident.impact.affected}/${incident.impact.total} affected · ${incident.finding}`)));
+        const remove = node("button", "managed-remove", "Remove");
+        remove.type = "button";
+        remove.disabled = busy || waiting;
+        remove.addEventListener("click", () => {
+          if (!window.confirm(`Remove ${id} and its ${state.expected} UEs?`)) return;
+          if (managed) submitOrders([{action: "delete", gnb: id}]);
+          else change(`/api/deployments/expansions/${encodeURIComponent(id)}`, "DELETE", undefined, revision);
+        });
+        actions.append(remove);
+        card.append(actions);
+      }
+      return card;
+    });
+    cells.replaceChildren(...cards);
+    if (!cards.length) cells.append(node("p", "managed-empty", "No managed cells yet"));
+    const healthy = fleet.summary.probes_ok;
+    const total = fleet.summary.ues;
+    root.querySelector(".managed-flow").dataset.flow = connected && healthy > 0 ? "healthy" : "idle";
+    summary.textContent = connected ? `${healthy}/${total} UE probes · ${gnbs.length} gNodeBs · ${job.status}`
+      : "Live connection interrupted";
+    summary.dataset.state = healthy < total ? "fault" : "healthy";
+    incidentList.replaceChildren(...incidents.slice(0, 3).map(incident =>
+      node("p", incident.status === "recovered" ? "incident-recovered" : "incident-active",
+        incident.status === "recovered"
+          ? `${incident.gnb_id}: recovered · all ${incident.impact.total} UE probes healthy`
+          : `${incident.gnb_id}: detected · ${incident.impact.affected}/${incident.impact.total} affected · ${incident.finding}`)));
+    if (managed && fleet.orders && fleet.orders.length) {
+      const latest = fleet.orders[fleet.orders.length - 1];
+      if (latest.state === "failed") {
+        notice.textContent = `TMF652 order ${latest.id} failed: ${latest.failureReason || "see logs"}`;
+      } else if (!busy && (!notice.textContent || notice.textContent.startsWith("TMF652 order"))) {
+        notice.textContent = `TMF652 order ${latest.id}: ${latest.state}`;
+      }
+    }
+  }
+
+  async function submitOrders(orders) {
+    if (busy || !connected) return;
+    busy = true;
+    refresh();
+    notice.textContent = orders.length === 1 ? "Submitting a TMF652 order…"
+      : `Submitting ${orders.length} TMF652 orders…`;
+    try {
+      let latest;
+      for (const body of orders) latest = await api("/api/managed/orders", "POST", body);
+      notice.textContent = `TMF652 order ${latest.id}: ${latest.state}`;
+      await pollManaged();
+    } catch (error) {
+      notice.textContent = error.message;
+    } finally {
+      busy = false;
+      refresh();
+    }
   }
 
   async function change(path, method, payload, rev) {
@@ -143,19 +196,33 @@
     root.querySelector("#managed-add").addEventListener("submit", event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      change("/api/deployments/expansions/bulk", "POST", {
-        gnb_id: String(data.get("gnb")).trim(), gnb_count: Number(data.get("gnbs")),
-        ue_count: Number(data.get("ues")),
-      }, revision);
+      const base = String(data.get("gnb")).trim();
+      const count = Number(data.get("gnbs"));
+      const ues = Number(data.get("ues"));
+      if (managed) {
+        submitOrders(Array.from({length: count}, (_, index) => ({
+          action: "add", gnb: count === 1 ? base : `${base}-${index + 1}`, cran: "cran-west", ues,
+        })));
+      } else {
+        change("/api/deployments/expansions/bulk", "POST", {
+          gnb_id: base, gnb_count: count, ue_count: ues,
+        }, revision);
+      }
     });
     root.querySelector("#managed-append").addEventListener("submit", event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      change(`/api/deployments/expansions/${encodeURIComponent(data.get("gnb"))}/ues`, "POST",
-        {ue_count: Number(data.get("ues"))}, revision);
+      const target = String(data.get("gnb"));
+      const ues = Number(data.get("ues"));
+      if (managed) submitOrders([{action: "add-ues", gnb: target, ues}]);
+      else change(`/api/deployments/expansions/${encodeURIComponent(target)}/ues`, "POST",
+        {ue_count: ues}, revision);
     });
   }
+  pollManaged();
+  setInterval(pollManaged, 2000);
   arenaLive.subscribe((state, online, changed) => {
+    if (managed) return;
     const connectionChanged = connected !== online;
     connected = online;
     fleet = state;

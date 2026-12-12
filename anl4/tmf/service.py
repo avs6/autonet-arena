@@ -17,7 +17,7 @@ from anl4.domain.addressing import allocate, validate_plan
 from anl4.domain.models import InventoryDocument, Subscriber
 from anl4.domain.profile import load_profile
 from anl4.domain.scenario import dump_inventory
-from anl4.network.changes import add_gnb, remove_gnb
+from anl4.network.changes import add_gnb, append_ues, remove_gnb
 from anl4.orchestrator.design import design_from_inventory
 from anl4.orchestrator.managed_core import ManagedCore
 from anl4.orchestrator.placement import place
@@ -144,6 +144,44 @@ def problems_from(incidents) -> list[ServiceProblem]:
     return problems
 
 
+def parse_order_item(item: dict) -> tuple[str, dict]:
+    """Map one TMF652 order item to a change operation."""
+    resource = item.get("resource") or {}
+    rtype = str(resource.get("resourceType") or resource.get("@type") or "").lower()
+    characteristics = {entry.get("name"): entry.get("value")
+                       for entry in resource.get("resourceCharacteristic", [])
+                       if isinstance(entry, dict)}
+    action = item.get("action")
+    if action == "add" and rtype in {"gnodeb", "gnb", ""}:
+        name = str(characteristics.get("name") or resource.get("name") or "")
+        key = name.removeprefix("gnb-")
+        if not key:
+            raise ValueError("A GNodeB add order needs a name characteristic")
+        return "add_gnb", {
+            "key": key,
+            "cran_id": str(characteristics.get("cran") or characteristics.get("cranId")
+                           or "cran-west"),
+            "ues": int(characteristics.get("ueCount") or characteristics.get("ues") or 1),
+        }
+    if action == "add" and rtype in {"ueblock", "ue_block"}:
+        gnb_id = str(characteristics.get("gnb") or characteristics.get("gnbId")
+                     or resource.get("name") or "")
+        if not gnb_id:
+            raise ValueError("A UeBlock add order needs a gNodeB id")
+        if not gnb_id.startswith("gnb-"):
+            gnb_id = f"gnb-{gnb_id}"
+        return "append_ues", {
+            "gnb_id": gnb_id,
+            "count": int(characteristics.get("ueCount") or characteristics.get("count") or 1),
+        }
+    if action == "delete" and rtype in {"gnodeb", "gnb"}:
+        gnb_id = str(resource.get("id") or characteristics.get("id") or "")
+        if not gnb_id:
+            raise ValueError("A GNodeB delete order needs a resource id")
+        return "remove_gnb", {"gnb_id": gnb_id}
+    raise ValueError(f"Unsupported order item: {action} {rtype or 'unknown'}")
+
+
 class TmfService:
     def __init__(self, stack: str = "anl4-inventory", profile: str = "laptop", tracker=None,
                  document: InventoryDocument | None = None, apply_order=None, publisher=None):
@@ -156,6 +194,7 @@ class TmfService:
         self.orders: dict[str, dict] = {}
         self.hubs: dict[str, dict] = {}
         self.problem_updates: dict[str, dict] = {}
+        self._lock = asyncio.Lock()
 
     def _load_document(self) -> InventoryDocument:
         if self._document is not None:
@@ -178,6 +217,38 @@ class TmfService:
             json.dumps(design.model_dump(mode="json"), indent=2), encoding="utf-8")
         (DESIGNS / f"{self.stack}.inventory.yaml").write_text(
             dump_inventory(document), encoding="utf-8")
+
+    def status(self) -> dict:
+        """A console-friendly view of the managed deployment, shaped like the live fleet."""
+        path = DESIGNS / f"{self.stack}.json"
+        if not path.exists():
+            return {"available": False, "stack": self.stack}
+        design = json.loads(path.read_text(encoding="utf-8"))
+        core = ManagedCore(design, stack=self.stack)
+        try:
+            sample = core.sample()
+        finally:
+            core.close()
+        cells = sample["cells"]
+        return {
+            "available": True,
+            "stack": self.stack,
+            "connected": True,
+            "revision": 0,
+            "job": {"status": "ready"},
+            "summary": {"ues": sample["total"], "probes_ok": sample["healthy"],
+                        "registered": None, "pending": 0,
+                        "fault": sample["total"] - sample["healthy"]},
+            "gnbs": {
+                cell["id"]: {"id": cell["id"], "managed": True, "observed": "running",
+                             "status": "ready" if cell["healthy"] == cell["expected"] else "fault",
+                             "expected": cell["expected"], "healthy": cell["healthy"],
+                             "fault": cell["expected"] - cell["healthy"]}
+                for cell in cells
+            },
+            "incidents": {incident["id"]: incident for incident in self.incidents()},
+            "orders": [order.model_dump(by_alias=True) for order in self.list_orders()],
+        }
 
     def resources(self) -> list[Resource]:
         return resources_from(self._load_document())
@@ -262,7 +333,8 @@ class TmfService:
             item["state"] = "inProgress"
         await self.publish("resourceOrderStateChange", {"resourceOrder": order})
         try:
-            result = await asyncio.to_thread(self._apply, order)
+            async with self._lock:
+                result = await asyncio.to_thread(self._apply, order)
             order["state"] = "completed"
             order["completionDate"] = now()
             for item in order["orderItem"]:
@@ -290,28 +362,15 @@ class TmfService:
         before = {entity.imsi for entity in document.entities if isinstance(entity, Subscriber)}
         removed_keys: set[str] = set()
         for item in order["orderItem"]:
-            resource = item.get("resource") or {}
-            rtype = str(resource.get("resourceType") or resource.get("@type") or "").lower()
-            characteristics = {entry.get("name"): entry.get("value")
-                               for entry in resource.get("resourceCharacteristic", [])
-                               if isinstance(entry, dict)}
-            if item["action"] == "add" and rtype in {"gnodeb", "gnb", ""}:
-                name = str(characteristics.get("name") or resource.get("name") or "")
-                key = name.removeprefix("gnb-")
-                if not key:
-                    raise ValueError("A GNodeB add order needs a name characteristic")
-                cran = str(characteristics.get("cran") or characteristics.get("cranId")
-                           or "cran-west")
-                ues = int(characteristics.get("ueCount") or characteristics.get("ues") or 1)
-                document = add_gnb(document, key, cran, ues, pools=pools)
-            elif item["action"] == "delete" and rtype in {"gnodeb", "gnb", ""}:
-                gnb_id = str(resource.get("id") or characteristics.get("id") or "")
-                if not gnb_id:
-                    raise ValueError("A GNodeB delete order needs a resource id")
-                document = remove_gnb(document, gnb_id, pools=pools)
-                removed_keys.update({f"{gnb_id}-gnb", f"{gnb_id}-ue", f"{gnb_id}-probe"})
+            operation, parameters = parse_order_item(item)
+            if operation == "add_gnb":
+                document = add_gnb(document, pools=pools, **parameters)
+            elif operation == "append_ues":
+                document = append_ues(document, pools=pools, **parameters)
             else:
-                raise ValueError(f"Unsupported order item: {item['action']} {rtype or 'unknown'}")
+                document = remove_gnb(document, pools=pools, **parameters)
+                gnb_id = parameters["gnb_id"]
+                removed_keys.update({f"{gnb_id}-gnb", f"{gnb_id}-ue", f"{gnb_id}-probe"})
         after = {entity.imsi for entity in document.entities if isinstance(entity, Subscriber)}
         removed_imsis = sorted(before - after)
         placed, _ = place(document, deployment)

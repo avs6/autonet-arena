@@ -39,6 +39,7 @@ from anl4.api.ues import router as ues_router
 from anl4.api.live import LiveHub, router as live_router
 from anl4.api.lab_profiles import router as lab_profiles_router
 from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
+from anl4.api.managed import router as managed_router
 from anl4.tmf import TmfService, router as tmf_router
 from anl4.domain.lab_profiles import templates as lab_profile_templates
 from anl4.domain.profile_store import LabProfileStore
@@ -558,5 +559,6 @@ app.include_router(ues_router)
 app.include_router(live_router)
 app.include_router(lab_profiles_router)
 app.include_router(fault_scenarios_router)
+app.include_router(managed_router)
 app.include_router(tmf_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")

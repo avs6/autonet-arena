@@ -106,6 +106,8 @@ python -m anl4 remove-gnb --gnb gnb-demo-1
 
 New UEs use the gNodeB's reserved IMSI range, so a block stays contiguous. Removing a gNodeB also removes its UE/subscriber records. `up` and `plan` accept `--ues 6` through `--ues 10` for the managed scenario.
 
+When a saved managed deployment exists, the console's managed RAN panel reads `/api/managed/status` and sends **TMF652 orders** to `/api/managed/orders`; add gNodeB, append UEs and remove gNodeB all use the order path, and the panel shows the latest order state. Without a saved managed deployment it falls back to the legacy expansion panel.
+
 The current deployer targets **one Docker Engine**. `laptop-overlay` and `laptop-2vm` plan correctly (placement, drivers and addresses) but `up` refuses them until the driver-based multi-host reconciler lands. The two-VM rehearsal setup is in [`deploy/hyperv/`](deploy/hyperv/).
 
 ## TM Forum tier-1 APIs
@@ -121,7 +123,7 @@ The console exposes the tier-1 TM Forum APIs under `/tmf-api/...`:
 | TMF688 event hub | `/tmf-api/eventManagement/v4/hub` |
 | TMF634 catalog / TMF673 addresses / TMF675 sites | `/tmf-api/resourceCatalogManagement/v4`, `/tmf-api/geographicAddressManagement/v4`, `/tmf-api/geographicSiteManagement/v4` |
 
-List endpoints implement TMF630 (`offset`, `limit`, `fields`, `filter`, `sort`, `X-Total-Count`, `Content-Range`). TMF652 orders drive the same change service as `anl4 add-gnb`/`remove-gnb`; `ANL4_TMF_STACK` and `ANL4_TMF_PROFILE` select the managed deployment (defaults `anl4-inventory` and `laptop`). Orders process in the background — poll the order or register a TMF688 callback:
+List endpoints implement TMF630 (`offset`, `limit`, `fields`, `filter`, `sort`, `X-Total-Count`, `Content-Range`). TMF652 orders drive the same change service as `anl4 add-gnb`/`remove-gnb`; `ANL4_TMF_STACK` and `ANL4_TMF_PROFILE` select the managed deployment (defaults `anl4-inventory` and `laptop`). The console wraps the same orders at `/api/managed/orders`. Orders process in the background — poll the order or register a TMF688 callback:
 
 ```sh
 curl -s 'http://127.0.0.1:8184/tmf-api/resourceInventoryManagement/v4/resource?limit=5'

@@ -11,7 +11,7 @@ from anl4.tmf.behavior import apply_fields, apply_filter, page, sort_items
 from anl4.tmf.models import OrderItem, Resource, ResourceOrder
 from anl4.tmf.router import router
 from anl4.tmf.service import (
-    TmfService, alarms_from, problems_from, resources_from,
+    TmfService, alarms_from, parse_order_item, problems_from, resources_from,
 )
 
 
@@ -55,6 +55,36 @@ class MappingTests(unittest.TestCase):
         incidents[0].update(status="recovered", recovered_at="2026-12-11T00:05:00Z")
         self.assertEqual(alarms_from(incidents)[0].state, "cleared")
         self.assertEqual(problems_from(incidents)[0].status, "resolved")
+
+
+class OrderItemTests(unittest.TestCase):
+    def test_add_gnodeb(self):
+        operation, parameters = parse_order_item({
+            "action": "add", "resource": {
+                "resourceType": "GNodeB", "name": "gnb-tmf-1",
+                "resourceCharacteristic": [{"name": "cran", "value": "cran-west"},
+                                           {"name": "ueCount", "value": 2}]}})
+        self.assertEqual(operation, "add_gnb")
+        self.assertEqual(parameters, {"key": "tmf-1", "cran_id": "cran-west", "ues": 2})
+
+    def test_append_ueblock(self):
+        operation, parameters = parse_order_item({
+            "action": "add", "resource": {
+                "resourceType": "UeBlock", "name": "gnb-west-1",
+                "resourceCharacteristic": [{"name": "gnb", "value": "west-1"},
+                                           {"name": "ueCount", "value": 3}]}})
+        self.assertEqual(operation, "append_ues")
+        self.assertEqual(parameters, {"gnb_id": "gnb-west-1", "count": 3})
+
+    def test_delete_gnodeb(self):
+        operation, parameters = parse_order_item({
+            "action": "delete", "resource": {"id": "gnb-west-1", "resourceType": "GNodeB"}})
+        self.assertEqual(operation, "remove_gnb")
+        self.assertEqual(parameters, {"gnb_id": "gnb-west-1"})
+
+    def test_unsupported_item_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_order_item({"action": "modify", "resource": {"resourceType": "GNodeB"}})
 
 
 class OrderTests(unittest.TestCase):
