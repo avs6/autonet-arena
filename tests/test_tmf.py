@@ -45,7 +45,9 @@ class MappingTests(unittest.TestCase):
         characteristics = {item.name: item.value for item in gnb.resourceCharacteristic}
         self.assertEqual(characteristics["gnbId"], 1)
         self.assertEqual(characteristics["tac"], 1)
-        self.assertTrue(gnb.place["geometry"]["coordinates"])
+        self.assertEqual(gnb.place["role"], "geographicSite")
+        self.assertEqual(gnb.place["id"], "gnb-west-1-place")
+        self.assertEqual(gnb.resourceSpecification["id"], "GNodeB")
 
     def test_alarms_and_problems_follow_incident_state(self):
         incidents = [{"id": "inc1", "gnb_id": "gnb-west-1", "status": "detected",

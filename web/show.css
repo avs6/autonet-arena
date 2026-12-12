@@ -185,6 +185,8 @@ body.show {
 .card .state.rolled_back, .card .state.failed { color: var(--red); }
 .card .score { display: flex; gap: 12px; margin-top: 6px; color: var(--muted); flex-wrap: wrap; }
 .card .score b { color: var(--ink); font-weight: 600; }
+.card .score a { color: var(--cyan); text-decoration: none; }
+.card .score a:hover { text-decoration: underline; }
 
 /* ticker ---------------------------------------------------------------- */
 .ticker {

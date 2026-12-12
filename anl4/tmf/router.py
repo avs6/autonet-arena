@@ -144,7 +144,7 @@ def list_addresses(request: Request):
 @router.post("/tmf-api/eventManagement/v4/hub", status_code=201)
 def register_hub(subscription: EventSubscription, request: Request, response: Response):
     created = _run(request).register_hub(subscription)
-    response.headers["Location"] = created.href
+    response.headers["Location"] = f"/tmf-api/eventManagement/v4/hub/{created.id}"
     return created
 
 

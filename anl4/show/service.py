@@ -60,6 +60,7 @@ class ShowService:
         self._messages: list[dict] = []
         self._events: list[dict] = []
         self._comparison: dict | None = None
+        self._reports: list[dict] = []
         self._recording: dict | None = None
         self._replay: dict | None = None
         self._lab_cache = (0.0, {})
@@ -152,6 +153,7 @@ class ShowService:
             "proposals": self._proposals(),
             "scorecards": list(self._scorecards),
             "comparison": self._comparison,
+            "reports": list(self._reports),
             "messages": self._messages[-14:],
             "recording": self._recording["run_id"] if self._recording else None,
         }
@@ -230,6 +232,7 @@ class ShowService:
         self._messages = []
         self._events = []
         self._comparison = None
+        self._reports = []
         self._answer = AnswerKey()
         self._lab_cache = (0.0, {})
         self._injector = self.injector_factory()
@@ -415,6 +418,30 @@ class ShowService:
         self._comparison = result
         return {"comparison": result}
 
+    def _do_report(self, params: dict) -> dict:
+        service = getattr(self.runtime, "reports", None)
+        if service is None:
+            return {"error": "the report service is not configured"}
+        user = str(params.get("user") or "operator")
+        reports = []
+        for incident_id in self._incident_injections:
+            try:
+                report = service.build(incident_id, signed_by=user)
+            except KeyError:
+                continue
+            reports.append({
+                "incident_id": report["incident_id"], "scope": report["scope"],
+                "fault_class": report["fault_class"],
+                "digest": report["integrity"]["digest"],
+                "signed_by": report["signed"]["by"],
+                "runbook": (report.get("runbook") or {}).get("title"),
+                "runbook_id": (report.get("runbook") or {}).get("id"),
+                "learned": (report.get("learned_runbook") or {}).get("id"),
+                "recommendations": report["recommendations"],
+            })
+        self._reports = reports
+        return {"reports": reports}
+
     def _clear(self, score: bool) -> dict:
         assurance = getattr(self.runtime, "assurance", None)
         cleared = []
@@ -497,7 +524,8 @@ class ShowService:
             "elapsed": round(time.monotonic() - self._started_monotonic, 1),
             "lab": self.status_fn(), "result": result,
             "incidents": self._incidents(), "proposals": self._proposals(),
-            "scorecards": list(self._scorecards), "comparison": self._comparison})
+            "scorecards": list(self._scorecards), "comparison": self._comparison,
+            "reports": list(self._reports)})
 
     def _message(self, text: str) -> None:
         self._messages.append({"at": _now(), "text": text})
@@ -522,6 +550,7 @@ class ShowService:
             "proposals": current.get("proposals", []) if current else [],
             "scorecards": current.get("scorecards", []) if current else [],
             "comparison": current.get("comparison") if current else None,
+            "reports": current.get("reports", []) if current else [],
             "messages": messages,
             "recording": replay.get("run_id"),
         }
@@ -535,6 +564,7 @@ class ShowService:
         record["events"] = self._events
         record["scorecards"] = self._scorecards
         record["comparison"] = self._comparison
+        record["reports"] = self._reports
         path = self.directory / f"{record['run_id']}.json"
         try:
             path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")

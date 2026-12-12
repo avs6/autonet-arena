@@ -280,6 +280,29 @@
     }
   }
 
+  function renderReports(show) {
+    const box = el("reports");
+    box.innerHTML = "";
+    const reports = show.reports || [];
+    if (reports.length === 0) {
+      box.innerHTML = '<p class="empty">Signed at the end of a scene.</p>';
+      return;
+    }
+    for (const report of reports) {
+      const digest = String(report.digest || "").slice(0, 12);
+      const node = document.createElement("div");
+      node.className = "card";
+      node.innerHTML = `<div class="row"><span class="scope">${report.scope}</span>` +
+        `<span class="state closed">signed</span></div>` +
+        `<div class="score"><span>sha256:${digest}…</span>` +
+        `<span>by <b>${report.signed_by}</b></span></div>` +
+        `<div class="score"><span>${report.runbook ? report.runbook : "no runbook"}</span>` +
+        (report.learned ? `<span>learned <b>${report.learned}</b></span>` : "") +
+        `<a href="/api/reports/${report.incident_id}.md" target="_blank" rel="noopener">Markdown</a></div>`;
+      box.appendChild(node);
+    }
+  }
+
   function renderScorecards(show) {
     const box = el("scorecards");
     box.innerHTML = "";
@@ -343,6 +366,7 @@
     renderSteps(show);
     renderIncidents(show);
     renderScorecards(show);
+    renderReports(show);
     renderComparison(show);
     renderProposals(show);
     renderMessages(show);

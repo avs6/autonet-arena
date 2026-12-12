@@ -7,7 +7,7 @@ The same definitions drive a live run and (via the recording) a replay.
 from dataclasses import dataclass, field
 
 ACTIONS = {"inject", "wait", "autonomy", "propose", "approve",
-           "clear", "score", "replay", "reset"}
+           "clear", "score", "replay", "reset", "report"}
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,8 @@ GOLDEN_PATH = Storyline(
              {"user": "nadia.ops"}),
         Step("heal", "The cell recovers", "NG Setup returns and the UEs reattach.", "clear", 8),
         Step("score", "Every incident is scored", "Detect, RCA, action and MTTR come from the hidden answer key.", "score", 5),
+        Step("report", "The report is signed", "Evidence, actions, scorecard and the runbook, sealed with a SHA-256 digest.", "report", 6,
+             {"user": "nadia.ops"}),
         Step("reset", "Back to a healthy network", "The scene resets for the next visitor.", "reset", 3),
     ],
 )
@@ -77,6 +79,8 @@ L3_VS_L4 = Storyline(
              {"user": "nadia.ops"}),
         Step("heal", "Both cells recover", "The comparison is the point: latency and human touches.", "clear", 8),
         Step("score", "Scored side by side", "Human touches and MTTR differ; detection does not.", "score", 5),
+        Step("report", "Two signed reports", "Each incident gets its own evidence, scorecard and digest.", "report", 6,
+             {"user": "nadia.ops"}),
         Step("reset", "Reset", "The next run starts clean.", "reset", 3),
     ],
 )
@@ -101,6 +105,8 @@ HARNESS_RACE = Storyline(
              {"user": "nadia.ops"}),
         Step("heal", "Recover", "The fault is cleared.", "clear", 6),
         Step("score", "Score", "The incident is scored against the answer key.", "score", 4),
+        Step("report", "Sign the report", "The winning harness, the approval, the scorecard and the digest.", "report", 6,
+             {"user": "nadia.ops"}),
         Step("reset", "Reset", "Ready for the next visitor.", "reset", 3),
     ],
 )
@@ -125,6 +131,8 @@ STORM = Storyline(
              {"user": "nadia.ops"}),
         Step("heal", "Recovery", "All three cells come back.", "clear", 9),
         Step("score", "Scored", "Each incident is scored against its injection.", "score", 5),
+        Step("report", "Sign the report", "One incident, three symptoms, one digest.", "report", 6,
+             {"user": "nadia.ops"}),
         Step("reset", "Reset", "The stage is clear.", "reset", 3),
     ],
 )

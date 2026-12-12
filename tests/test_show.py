@@ -2,9 +2,12 @@
 import asyncio
 import tempfile
 import unittest
+from pathlib import Path
 
 from anl4.assurance.executor import ActionCatalog, ActionSpec, AuditLog, AutonomyPolicy, Executor
 from anl4.assurance.incidents import IncidentStore
+from anl4.assurance.reporting import ReportService
+from anl4.assurance.runbooks import RunbookStore
 from anl4.show import ShowService, storylines
 
 
@@ -86,6 +89,10 @@ class ShowServiceTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.runtime = FakeRuntime()
         self.injector = FakeInjector()
+        self.runtime.runbooks = RunbookStore(Path(self.tmp.name) / "runbooks", stack="test")
+        self.runtime.reports = ReportService(
+            self.runtime.assurance, self.runtime.runbooks,
+            Path(self.tmp.name) / "reports", stack="test")
         self.service = ShowService(
             self.runtime, injector_factory=lambda: self.injector,
             status_fn=status, replay_fn=self.fake_replay, directory=self.tmp.name)
@@ -126,6 +133,10 @@ class ShowServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposals[0].approved_by, "nadia.ops")
         self.assertEqual(proposals[0].state, "verified")
         self.assertEqual(len(self.service.recordings()), 1)
+        self.assertEqual(len(snapshot["reports"]), 1)
+        self.assertEqual(len(snapshot["reports"][0]["digest"]), 64)
+        self.assertTrue((Path(self.tmp.name) / "reports" /
+                         f"{incidents[0].id}.json").exists())
 
     async def test_l3_waits_and_l4_auto_executes(self):
         await self.run_storyline("l3-vs-l4")

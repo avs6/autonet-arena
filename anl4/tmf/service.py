@@ -5,6 +5,7 @@ managed inventory, re-place it, re-derive the design and reconcile the stack.
 """
 
 import asyncio
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,19 +85,35 @@ def resource_from(entity) -> Resource:
         values = {"subscriber": entity.subscriber_id, "gnb": entity.gnb_id}
     place = None
     if entity.location:
-        place = {"geometry": {"type": "Point",
-                              "coordinates": [entity.location.lon, entity.location.lat]}}
+        place = {"id": f"{entity.id}-place",
+                 "href": f"{BASE}/geographicSiteManagement/v4/geographicSite/{entity.id}",
+                 "role": "geographicSite"}
+    rtype = _resource_type(entity)
+    relationships = []
+    if entity.kind == "cell":
+        relationships = [{"id": entity.gnb_id, "relationshipType": "containedBy",
+                          "@type": "ResourceRelationship"}]
+    elif entity.kind == "gnb":
+        relationships = [{"id": entity.cell_site_id, "relationshipType": "containedBy",
+                          "@type": "ResourceRelationship"}]
+    elif entity.kind == "network_function":
+        relationships = [{"id": entity.site_id, "relationshipType": "containedBy",
+                          "@type": "ResourceRelationship"}]
     return Resource(
         id=entity.id,
         href=f"{BASE}{RESOURCE_PATH}/{entity.id}",
         name=entity.name,
-        resourceType=_resource_type(entity),
+        resourceSpecification={
+            "id": rtype,
+            "href": f"{BASE}/resourceCatalogManagement/v4/resourceSpecification/{rtype}",
+            "name": rtype},
         category=entity.kind,
-        operationalState="disabled" if entity.deployment.status == "failed" else "enabled",
+        operationalState="disable" if entity.deployment.status == "failed" else "enable",
         administrativeState="locked" if entity.admin_state == "locked" else "unlocked",
         resourceCharacteristic=_characteristics(**values),
+        resourceRelationship=relationships,
         place=place,
-        type="Resource",
+        type=rtype,
     )
 
 
@@ -104,13 +121,19 @@ def resources_from(document: InventoryDocument) -> list[Resource]:
     return [resource_from(entity) for entity in document.entities]
 
 
+def _alarm_id(incident_id: str) -> int:
+    """TMF642 v4 types Alarm.id as an integer; derive a stable one per incident."""
+    return int(hashlib.sha1(incident_id.encode("utf-8")).hexdigest()[:12], 16)
+
+
 def alarms_from(incidents) -> list[Alarm]:
     alarms = []
     for incident in incidents:
         recovered = incident.get("status") == "recovered"
+        alarm_id = _alarm_id(incident["id"])
         alarms.append(Alarm(
-            id=incident["id"],
-            href=f"{BASE}/alarmManagement/v4/alarm/{incident['id']}",
+            id=alarm_id,
+            href=f"{BASE}/alarmManagement/v4/alarm/{alarm_id}",
             alarmType="managedProbeFailure",
             perceivedSeverity="major",
             probableCause="equipmentFailure",
@@ -119,8 +142,10 @@ def alarms_from(incidents) -> list[Alarm]:
             alarmClearedTime=incident.get("recovered_at"),
             alarmedObject=ResourceRef(id=incident.get("gnb_id", ""),
                                       href=f"{BASE}{RESOURCE_PATH}/{incident.get('gnb_id', '')}"),
-            source={"id": "anl4-managed-probe", "name": "managed probe detector"},
-            specificProblem=[{"text": incident.get("finding", "")}],
+            sourceSystemId="anl4",
+            reportingSystemId="anl4",
+            alarmDetails=incident.get("finding", ""),
+            specificProblem=incident.get("finding", "") or None,
         ))
     return alarms
 
@@ -133,14 +158,16 @@ def problems_from(incidents) -> list[ServiceProblem]:
             id=incident["id"],
             href=f"{BASE}/serviceProblemManagement/v4/serviceProblem/{incident['id']}",
             status="resolved" if recovered else "acknowledged",
-            severity="major",
+            impactImportanceFactor="High",
             description=incident.get("finding", ""),
             category="networkIssue",
             affectedResource=[ResourceRef(id=incident.get("gnb_id", ""),
                                           href=f"{BASE}{RESOURCE_PATH}/{incident.get('gnb_id', '')}")],
-            rootCause=incident.get("finding"),
-            openedDate=incident.get("opened_at"),
-            closedDate=incident.get("recovered_at"),
+            reason=incident.get("finding"),
+            creationDate=incident.get("opened_at"),
+            resolutionDate=incident.get("recovered_at"),
+            lastUpdate=incident.get("recovered_at") or incident.get("opened_at"),
+            statusChangeDate=incident.get("recovered_at") or incident.get("opened_at"),
         ))
     return problems
 
@@ -180,7 +207,29 @@ def parse_order_item(item: dict) -> tuple[str, dict]:
         if not gnb_id:
             raise ValueError("A GNodeB delete order needs a resource id")
         return "remove_gnb", {"gnb_id": gnb_id}
+    if rtype in {"cell", "upf"}:
+        raise ValueError(
+            "The managed laptop profile keeps one UPF per site and one cell per gNodeB; "
+            "add or remove a GNodeB or UeBlock instead")
     raise ValueError(f"Unsupported order item: {action} {rtype or 'unknown'}")
+
+
+def _public_order(order: dict) -> dict:
+    """The TMF response view: internal result and failure detail are not schema fields."""
+    return {key: value for key, value in order.items()
+            if key not in {"result", "failureReason"}}
+
+
+def _ordered_resource(item: dict) -> dict:
+    """A ResourceRefOrValue for the resource an order item touched."""
+    operation, parameters = parse_order_item(item)
+    if operation == "add_gnb":
+        resource_id = f"gnb-{parameters['key']}"
+    else:
+        resource_id = parameters.get("gnb_id", "")
+    if not resource_id:
+        return item.get("resource") or {}
+    return {"id": resource_id, "href": f"{BASE}{RESOURCE_PATH}/{resource_id}"}
 
 
 class TmfService:
@@ -211,7 +260,17 @@ class TmfService:
             return
         data = json.loads(path.read_text(encoding="utf-8"))
         self.orders = data.get("orders", {})
+        for order in self.orders.values():
+            if order.get("state") != "completed":
+                continue
+            for item in order.get("orderItem", []):
+                try:
+                    item["resource"] = _ordered_resource(item)
+                except ValueError:
+                    pass
         self.hubs = data.get("hubs", {})
+        for hub in self.hubs.values():
+            hub.pop("href", None)
         changed = False
         for order in self.orders.values():
             if order.get("state") in {"acknowledged", "inProgress"}:
@@ -303,7 +362,7 @@ class TmfService:
         return alarms_from(self.incidents())
 
     def alarm(self, alarm_id: str):
-        return next((item for item in self.alarms() if item.id == alarm_id), None)
+        return next((item for item in self.alarms() if str(item.id) == str(alarm_id)), None)
 
     def problems(self) -> list[ServiceProblem]:
         problems = problems_from(self.incidents())
@@ -321,7 +380,8 @@ class TmfService:
         if not self.problem(problem_id):
             return None
         allowed = {key: value for key, value in patch.items()
-                   if key in {"status", "resolutionNote", "rootCause", "severity"}}
+                   if key in {"status", "note", "reason",
+                              "impactImportanceFactor", "priority", "description"}}
         self.problem_updates.setdefault(problem_id, {}).update(allowed)
         return self.problem(problem_id)
 
@@ -358,10 +418,11 @@ class TmfService:
 
     def order(self, order_id: str):
         data = self.orders.get(order_id)
-        return ResourceOrder.model_validate(data) if data else None
+        return ResourceOrder.model_validate(_public_order(data)) if data else None
 
     def list_orders(self) -> list[ResourceOrder]:
-        return [ResourceOrder.model_validate(order) for order in self.orders.values()]
+        return [ResourceOrder.model_validate(_public_order(order))
+                for order in self.orders.values()]
 
     async def process_order(self, order_id: str):
         order = self.orders.get(order_id)
@@ -371,7 +432,7 @@ class TmfService:
         for item in order["orderItem"]:
             item["state"] = "inProgress"
         self._persist()
-        await self.publish("resourceOrderStateChange", {"resourceOrder": order})
+        await self.publish("resourceOrderStateChange", {"resourceOrder": _public_order(order)})
         try:
             async with self._lock:
                 result = await asyncio.to_thread(self._apply, order)
@@ -379,9 +440,13 @@ class TmfService:
             order["completionDate"] = now()
             for item in order["orderItem"]:
                 item["state"] = "completed"
+                try:
+                    item["resource"] = _ordered_resource(item)
+                except ValueError:
+                    pass
             order["result"] = result
             self._persist()
-            await self.publish("resourceOrderStateChange", {"resourceOrder": order})
+            await self.publish("resourceOrderStateChange", {"resourceOrder": _public_order(order)})
             for item in order["orderItem"]:
                 event = ("resourceCreationNotification" if item["action"] == "add"
                          else "resourceDeletionNotification")
@@ -390,10 +455,14 @@ class TmfService:
             order["state"] = "failed"
             order["completionDate"] = now()
             order["failureReason"] = f"{type(error).__name__}: {error}"
+            order.setdefault("note", []).append(
+                {"text": f"Order failed: {order['failureReason']}",
+                 "date": now(), "author": "anl4"})
             for item in order["orderItem"]:
                 item["state"] = "failed"
             self._persist()
-            await self.publish("resourceOrderStateChange", {"resourceOrder": order})
+            await self.publish("resourceOrderStateChange",
+                               {"resourceOrder": _public_order(order)})
 
     def _apply(self, order: dict):
         if self._apply_order is not None:
@@ -434,7 +503,6 @@ class TmfService:
     def register_hub(self, subscription: EventSubscription) -> EventSubscription:
         data = subscription.model_dump(by_alias=True, exclude_none=True)
         data["id"] = uuid4().hex[:12]
-        data["href"] = f"{BASE}/eventManagement/v4/hub/{data['id']}"
         self.hubs[data["id"]] = data
         self._persist()
         return EventSubscription.model_validate(data)

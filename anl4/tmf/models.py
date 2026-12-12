@@ -26,21 +26,26 @@ class Resource(TmfBase):
     id: str | None = None
     href: str | None = None
     name: str
-    resourceType: str
+    resourceSpecification: dict | None = None
     resourceCharacteristic: list[ResourceCharacteristic] = Field(default_factory=list)
     resourceRelationship: list[dict] = Field(default_factory=list)
     place: dict | None = None
     administrativeState: str = "unlocked"
-    operationalState: str = "enabled"
+    operationalState: str = "enable"
     category: str | None = None
     description: str | None = None
     type: str | None = Field(default=None, alias="@type")
     baseType: str | None = Field(default=None, alias="@baseType")
     schemaLocation: str | None = Field(default=None, alias="@schemaLocation")
 
+    @property
+    def resourceType(self) -> str | None:
+        """Convenience for callers; TMF639 carries the type in resourceSpecification."""
+        return (self.resourceSpecification or {}).get("id")
+
 
 class Alarm(TmfBase):
-    id: str | None = None
+    id: int | None = None
     href: str | None = None
     alarmType: str = "processingError"
     perceivedSeverity: str = "major"
@@ -49,22 +54,27 @@ class Alarm(TmfBase):
     alarmRaisedTime: str | None = None
     alarmClearedTime: str | None = None
     alarmedObject: ResourceRef | dict | None = None
-    source: dict | None = None
-    specificProblem: list[dict] = Field(default_factory=list)
+    sourceSystemId: str | None = None
+    reportingSystemId: str | None = None
+    alarmDetails: str | None = None
+    specificProblem: str | None = None
 
 
 class ServiceProblem(TmfBase):
     id: str | None = None
     href: str | None = None
     status: str = "acknowledged"
-    severity: str = "major"
     description: str | None = None
     category: str = "networkIssue"
+    impactImportanceFactor: str | None = None
+    priority: int | None = None
+    reason: str | None = None
     affectedResource: list[ResourceRef] = Field(default_factory=list)
-    rootCause: str | None = None
-    resolutionNote: list[dict] = Field(default_factory=list)
-    openedDate: str | None = None
-    closedDate: str | None = None
+    note: list[dict] = Field(default_factory=list)
+    creationDate: str | None = None
+    resolutionDate: str | None = None
+    lastUpdate: str | None = None
+    statusChangeDate: str | None = None
 
 
 class OrderItem(TmfBase):
@@ -87,7 +97,6 @@ class ResourceOrder(TmfBase):
 
 class EventSubscription(TmfBase):
     id: str | None = None
-    href: str | None = None
     callback: str
     query: str | None = None
 

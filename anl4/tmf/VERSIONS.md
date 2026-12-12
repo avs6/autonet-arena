@@ -19,8 +19,12 @@ Exposed behaviour:
 - TMF630: `offset`, `limit`, `fields`, `filter` (`field=value`, `field!=value`,
   comma lists), `sort`, `X-Total-Count`, `Content-Range`.
 - TMF639/642/656 are read-only over the managed inventory and the managed
-  incident tracker. TMF656 accepts a `PATCH` for `status`, `rootCause`,
-  `severity` and `resolutionNote`.
+  incident tracker. TMF656 accepts a `PATCH` for `status`, `reason`,
+  `impactImportanceFactor`, `priority`, `description` and `note`.
+- Payloads are checked against the published v4 Swagger documents by
+  `python -m anl4.tmf.conformance` (see `deploy/` and the README). It reports
+  operation gaps (the facade is read-only for resources except TMF652 orders)
+  and any field the schema does not define.
 - Writes use TMF652 orders. Tier 1 supports `add` and `delete` of a `GNodeB`
   with a `UeBlock`; other actions/resources return a failed order.
 - TMF688 publishes `resourceOrderStateChange`,

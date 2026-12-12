@@ -46,8 +46,11 @@ from anl4.api.harness import router as harness_router, setup_harness
 from anl4.api.managed import router as managed_router
 from anl4.api.map import router as map_router
 from anl4.api.show import router as show_router
+from anl4.api.reporting import router as reporting_router
 from anl4.assurance.incidents import Symptom
 from anl4.assurance.state import AssuranceState
+from anl4.assurance.runbooks import RunbookStore
+from anl4.assurance.reporting import ReportService
 from anl4.tmf import TmfService, router as tmf_router
 from anl4.domain.lab_profiles import templates as lab_profile_templates
 from anl4.domain.profile_store import LabProfileStore
@@ -373,6 +376,13 @@ async def lifespan(app):
     runtime.assurance = AssuranceState(
         stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"),
         profile=os.environ.get("ANL4_TMF_PROFILE", "laptop"))
+    runtime.runbooks = RunbookStore(
+        ROOT / ".anl4-runtime" / "runbooks",
+        stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"))
+    runtime.reports = ReportService(
+        runtime.assurance, runtime.runbooks,
+        ROOT / ".anl4-runtime" / "reports" / os.environ.get("ANL4_TMF_STACK", "anl4-inventory"),
+        stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"))
     setup_harness(runtime)
     setup_auth(runtime)
     runtime.show = ShowService(runtime)
@@ -614,6 +624,7 @@ app.include_router(harness_router)
 app.include_router(auth_router)
 app.include_router(tmf_router)
 app.include_router(show_router)
+app.include_router(reporting_router)
 
 
 @app.get("/show", include_in_schema=False)

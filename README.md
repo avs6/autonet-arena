@@ -133,13 +133,42 @@ curl -X POST http://127.0.0.1:8184/tmf-api/resourceOrderManagement/v4/resourceOr
        "resourceCharacteristic":[{"name":"cran","value":"cran-west"},{"name":"ueCount","value":2}]}}]}'
 ```
 
-Orders and hub registrations persist in `.anl4-runtime/tmf/<stack>.json`; an order interrupted by a console restart is marked failed on load. Pinned versions and scope are in [`anl4/tmf/VERSIONS.md`](anl4/tmf/VERSIONS.md). The TM Forum conformance kit has not been run; that remains open check D7.
+Orders and hub registrations persist in `.anl4-runtime/tmf/<stack>.json`; an order interrupted by a console restart is marked failed on load. Pinned versions and scope are in [`anl4/tmf/VERSIONS.md`](anl4/tmf/VERSIONS.md).
+
+**Conformance-lite.** The CTK is still not available offline, so `anl4.tmf.conformance` checks the facade against the published v4 Swagger documents instead:
+
+```sh
+python -m anl4.tmf.conformance --url http://127.0.0.1:8184
+```
+
+It downloads the public schemas once into `.anl4-runtime/tmf-specs` (or `--offline`), then checks operation coverage, model fields and live payloads for unknown fields, required fields, scalar types and enums. The last live run on an active incident: **26 pass, 4 gap, 0 fail**. The gaps are honest: the facade is read-only for resources and alarms (`POST/PATCH/DELETE` on `/resource`, `PATCH` on `/alarm`). The run also proves that `Cell` and `UPF` resources are present, schema-valid and carry a `containedBy` relationship. Cells and UPFs are not orderable over TMF652 in the laptop profile (one UPF per site, one cell per gNodeB); such an order returns 422 with that reason.
+
+Results: `.anl4-runtime/tmf-conformance.json` and `.md`.
 
 ## Assurance and autonomy
 
 `/api/assurance` exposes incidents, proposals, approvals, autonomy and audit. A proposal re-checks live preconditions, applies the action, verifies the result and rolls back on failure. At **L3** a named operator must approve; at **L4** a certified action runs automatically; the kill switch returns to L3 immediately. Failed verification rolls back and escalates. Supported actions today: `restart_gnb` (certified), `restore_route` (certified; verifies the N6 route and edge reachability and rolls back when the edge is unreachable) and `restart_nf` (approval only).
 
 The assurance core also includes a seeded chaos scheduler with a hidden answer key, a symptom correlator that groups by the lowest common inventory dependency, a multi-incident store and answer-key scoring. The operator console has an assurance panel showing incidents with scorecards (detect, RCA, expected action, MTTR), proposals with approve/decline, the autonomy level, the kill switch and chaos start/stop. Chaos opens one incident per injected target, clears it after the TTL and scores it. The chaos panel runs one fault class per session and covers **all 22 catalog mechanisms**: gNodeB/UPF/edge outages, fronthaul and route cuts, N2/N3/N4 faults, NF outages, subscriber and capacity faults, and a registration storm. With `ANL4_ASSURANCE_SYMPTOMS=1`, probe failures are fed into the correlator and probe incidents close after two healthy samples. The Milestone 4 exit criteria can be re-run against a running console and an 8/8 lab with `python deploy/m4_acceptance.py --url http://127.0.0.1:8184`.
+
+## Post-incident reports and runbook memory
+
+Every incident can be turned into a signed report:
+
+```sh
+curl -X POST http://127.0.0.1:8184/api/assurance/incidents/<id>/report \
+  -H 'Content-Type: application/json' -H 'X-ANL4-Console: 1' -d '{"user":"nadia.ops"}'
+curl http://127.0.0.1:8184/api/reports/<id>.md
+```
+
+A report carries the timeline, symptoms, root cause and fault class, the actions with their approval, the scorecard, the matching runbook, recommendations, and a SHA-256 digest over the canonical payload plus the signer. Signing a correct incident **learns a runbook** for that fault/action pair (`/api/runbooks`, `.anl4-runtime/runbooks/<stack>.json`); a repeat incident reinforces it (`uses`). Failed incidents are not learned. The show app ends every storyline on the signed report.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/assurance/incidents/{id}/report` | Unsigned preview |
+| `POST /api/assurance/incidents/{id}/report` | Sign, save and learn |
+| `GET /api/reports`, `/api/reports/{id}`, `/api/reports/{id}.md` | Saved reports |
+| `GET /api/runbooks[?fault=...]`, `POST /api/runbooks` | Curated and learned runbooks |
 
 ## Harness contract v1 and tool gateway
 
