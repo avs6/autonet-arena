@@ -158,7 +158,8 @@ class ManagedCore:
             raise RuntimeError(f"Network name or subnet conflict for {name}")
         return network
 
-    def start(self, key, image, command, attachments=(), files=None, options=None, stock=None):
+    def start(self, key, image, command, attachments=(), files=None, options=None, stock=None,
+              labels=None):
         options = options or {}
         files = files or {}
         spec = json.dumps([image, command, [(net.name, ip, alias) for net, ip, alias in attachments],
@@ -186,7 +187,8 @@ class ManagedCore:
         if attachments:
             create_options["network"] = attachments[0][0].name
         container = self.client.containers.create(image, command, name=self.name(key), detach=True,
-            labels={LABEL: self.stack, "anl4.entity": key, "anl4.config_hash": fingerprint},
+            labels={LABEL: self.stack, "anl4.entity": key, "anl4.config_hash": fingerprint,
+                    **(labels or {})},
             restart_policy={"Name": "unless-stopped"}, **create_options)
         try:
             if attachments:
@@ -222,7 +224,8 @@ class ManagedCore:
         core = self.network("core", core_cidr)
         pool = self.design["pool"]
         gateway = address(pool, 1)
-        self.start("db", DB_IMAGE, ["mongod", "--bind_ip_all"], [(core, address(core_cidr, 10), "db")])
+        self.start("db", DB_IMAGE, ["mongod", "--bind_ip_all"], [(core, address(core_cidr, 10), "db")],
+                   labels={"anl4.managed": "true", "anl4.role": "db", "anl4.kind": "db"})
 
         def db_ready():
             try:
@@ -263,7 +266,8 @@ class ManagedCore:
             return self.start(key, CORE_IMAGE, [], interfaces, options={
                 "entrypoint": ["/bin/sh", "-ec", start],
                 "environment": {"DB_URI": "mongodb://db/open5gs"}, **(options or {}),
-            }, stock=(nf, transform))
+            }, stock=(nf, transform),
+            labels={"anl4.managed": "true", "anl4.role": nf, "anl4.kind": "network_function"})
 
         for index, nf in enumerate(CORE_NFS):
             ip = address(core_cidr, 20 + index)
@@ -297,12 +301,14 @@ class ManagedCore:
             self.start(f"{site_id}-router", EDGE_IMAGE,
                 ["sh", "-ec", f"ip route del default || true; ip route replace {pool} via {upf_n6}; exec sleep infinity"],
                 [(net["n6"], router_n6, "router"), (net["edge"], router_edge, "router")],
-                options={"cap_add": ["NET_ADMIN"], "sysctls": {"net.ipv4.ip_forward": "1"}})
+                options={"cap_add": ["NET_ADMIN"], "sysctls": {"net.ipv4.ip_forward": "1"}},
+                labels={"anl4.managed": "true", "anl4.role": "router", "anl4.kind": "router"})
             self.start(f"{site_id}-edge", EDGE_IMAGE,
                 ["sh", "-ec", f"ip route del default || true; ip route replace {pool} via {router_edge}; "
                  f"ip route replace {site['n6']} via {router_edge}; exec httpd -f -p 8080 -h /tmp"],
                 [(net["edge"], edge_ip, "edge")], {"/tmp/health": b"anl4-edge-ok\n"},
-                {"cap_add": ["NET_ADMIN"]})
+                {"cap_add": ["NET_ADMIN"]},
+                labels={"anl4.managed": "true", "anl4.role": "edge", "anl4.kind": "edge"})
             setup = (f"ip route del default || true; ip tuntap add name ogstun mode tun; ip addr add {gateway}/{IPv4Network(pool).prefixlen} "
                      f"dev ogstun; ip link set ogstun up; ip route replace {site['edge']} via {router_n6}; ")
             upf = boot_nf(f"{site_id}-upf", "upf",
@@ -349,7 +355,9 @@ class ManagedCore:
                       gtpIp=n3, amfConfigs=[{"address": amf, "port": 38412}])
         gnb = self.start(f"{key}-gnb", RAN_IMAGE, ["/UERANSIM/build/nr-gnb", "-c", "/tmp/ran.yaml"],
             [(core, n2, key), (net["fronthaul"], fh, key), (net["n3"], n3, key)],
-            {"/tmp/ran.yaml": yaml.safe_dump(config).encode()}, {"cap_add": ["NET_ADMIN"]})
+            {"/tmp/ran.yaml": yaml.safe_dump(config).encode()}, {"cap_add": ["NET_ADMIN"]},
+            labels={"anl4.managed": "true", "anl4.role": "gnb", "anl4.gnb": key,
+                    "anl4.kind": "gnb"})
         wait_until(lambda: ng_setup_ready(gnb), f"NG Setup for {key}")
         imsis = list(cell.get("imsis") or
                      [str(999700001000000 + ordinal * 100 + i) for i in range(cell["ues"])])
@@ -361,11 +369,15 @@ class ManagedCore:
         ue = self.start(f"{key}-ue", RAN_IMAGE, ["/UERANSIM/build/nr-ue", "-c", "/tmp/ran.yaml", "-n", str(cell["ues"])],
             [(net["fronthaul"], address(site["fronthaul"], 100 + offset), f"{key}-ue")],
             {"/tmp/ran.yaml": yaml.safe_dump(config).encode()},
-            {"cap_add": ["NET_ADMIN"], "devices": ["/dev/net/tun:/dev/net/tun:rwm"]})
+            {"cap_add": ["NET_ADMIN"], "devices": ["/dev/net/tun:/dev/net/tun:rwm"]},
+            labels={"anl4.managed": "true", "anl4.role": "ue", "anl4.gnb": key,
+                    "anl4.imsis": ",".join(imsis), "anl4.kind": "ue_block"})
         self.start(f"{key}-probe", PROBE_IMAGE, ["python", "-u", "/tmp/probe-fleet.py", "--interval", "2"],
             files={f"/tmp/{name}": (ROOT / "lab" / name).read_bytes() for name in ("probe.py", "probe-fleet.py")},
             options={"network_mode": f"container:{ue.id}",
-                     "environment": {"ANL4_EDGE_IP": address(site["edge"], 10)}})
+                     "environment": {"ANL4_EDGE_IP": address(site["edge"], 10)}},
+            labels={"anl4.managed": "true", "anl4.role": "probe", "anl4.ue_block": f"{key}-ue",
+                    "anl4.kind": "probe"})
 
     def sample_total(self):
         return sum(cell["ues"] for site in self.design["sites"] for cell in site["cells"])

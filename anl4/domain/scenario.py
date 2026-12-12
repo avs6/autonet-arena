@@ -230,13 +230,13 @@ def generate(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
     return _stamp_generated(document, scenario.seed)
 
 
-# The managed laptop lab: one region, two C-RANs, three gNodeBs and 8 UEs (3/3/2).
-MANAGED_GNBS = (
-    ("west-1", "cran-west", 1, 3, 999700001000100),
-    ("west-2", "cran-west", 2, 3, 999700001000103),
-    ("east-1", "cran-east", 3, 2, 999700001000200),
-)
+# The managed laptop lab: one region, two C-RANs, three gNodeBs. The scenario's
+# ues.count (6-10) is split 3/3/2 for 8, 2/2/2 for 6, 4/3/3 for 10.
+GNB_LAYOUT = (("west-1", "cran-west", 1), ("west-2", "cran-west", 2), ("east-1", "cran-east", 3))
 MANAGED_CRANS = {"cran-west": 1, "cran-east": 2}
+# One reserved 100-IMSI range per gNodeB, so appending UEs keeps the block
+# contiguous and never renumbers an existing subscriber.
+IMSI_RANGES = {"west-1": 999700001000100, "west-2": 999700001000200, "east-1": 999700001000300}
 
 
 def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
@@ -276,10 +276,15 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
             entity.upf_ids = upf_ids
         if isinstance(entity, NetworkFunction) and entity.nf_type == "SMF":
             entity.controls_upf_ids = upf_ids
-    for key, cran_id, numeric, count, first_imsi in MANAGED_GNBS:
+    total_ues = scenario.ues.count
+    if not 6 <= total_ues <= 10:
+        raise ValueError("dev-managed supports 6 to 10 UEs")
+    counts = [total_ues // 3 + (1 if index < total_ues % 3 else 0) for index in range(3)]
+    for (key, cran_id, numeric), count in zip(GNB_LAYOUT, counts):
         site_id = f"site-{key}"
         gnb_id = f"gnb-{key}"
         tac = MANAGED_CRANS[cran_id]
+        imsis = [str(IMSI_RANGES[key] + offset) for offset in range(count)]
         entities.extend([
             CellSite(id=site_id, name=f"{key} cell site", cran_site_id=cran_id, location=location),
             GNodeB(id=gnb_id, name=f"{key} gNodeB", cell_site_id=site_id, cu_site_id=cran_id,
@@ -291,8 +296,7 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
             Link(id=f"link-n3-{key}", name=f"{key} N3", a=gnb_id,
                  b=f"nf-upf-{cran_id}", link_type="N3"),
         ])
-        for offset in range(count):
-            imsi = str(first_imsi + offset)
+        for imsi in imsis:
             entities.extend([
                 Subscriber(id=f"sub-{imsi}", name=f"Synthetic subscriber {imsi}",
                            imsi=imsi, dnn_ids=[dnn_id]),
@@ -300,7 +304,7 @@ def generate_managed(scenario: ScenarioConfig, pools=None) -> InventoryDocument:
                    gnb_id=gnb_id, location=location),
             ])
         entities.append(UeBlock(id=f"ue-block-{key}", name=f"{key} UE block", gnb_id=gnb_id,
-                                first_imsi=str(first_imsi), count=count))
+                                first_imsi=imsis[0], count=count))
     document = InventoryDocument(scenario=scenario.name, entities=entities)
     document.address_plan = allocate(document, pools=pools)
     validate_plan(document.address_plan)

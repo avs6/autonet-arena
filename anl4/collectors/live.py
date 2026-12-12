@@ -109,6 +109,9 @@ def sample() -> dict:
             nfs[service] = _metrics(container, keys) if container else {"status": "unavailable"}
         gnbs = {}
         blocks = {}
+        probes_by_block = {container.labels.get("anl4.ue_block"): container
+                           for container in managed.values()
+                           if container.labels.get("anl4.role") == "probe"}
         for entity_id, container in managed.items():
             role = container.labels.get("anl4.role")
             if role == "gnb":
@@ -118,7 +121,7 @@ def sample() -> dict:
                     _GNB_COUNTS[entity_id] = last
                 gnbs[entity_id] = {"status": container.status, "ue_count": last[1]}
             elif role == "ue":
-                probe = managed.get(f"probe-{entity_id}")
+                probe = managed.get(f"probe-{entity_id}") or probes_by_block.get(entity_id)
                 probe_data = _last_probe(probe) if probe else {"status": "unavailable", "probes": []}
                 owners = _tunnel_owners(container)
                 for item in probe_data.get("probes", []):

@@ -14,10 +14,10 @@ AutoNet Arena (repo package `anl4`) is a real 5G assurance lab: Open5GS, UERANSI
 
 **Where we are, verified:**
 
-- Milestones **0 and 1 are complete**. Milestone **2 is in progress and single-host**: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. 1A/1B and the single-host part of 1D are implemented: a scenario plus profile now generates, places and deploys the inventory-derived lab, and the laptop acceptance deploys 8/8 probes. The multi-host reconciler, change service, node agent, host checks and the 2VM acceptance remain.
+- Milestones **0 and 1 are complete**. Milestone **2's laptop scope is complete**; its multi-host part is deferred by decision D20: a managed Open5GS core, dynamic RAN expansion, lab profiles and a deployments API exist. A scenario plus profile now generates, places and deploys the inventory-derived lab; live add/append/remove changes reconcile it; the laptop acceptance passes 8/8, incident detection and stop/recover reconvergence work. The multi-host reconciler, node agent and 2VM scale-out move to the scale phase.
 - Milestone **4 is partially built**: a managed fault-scenario runner, answer keys and **35 scenarios over 22 mechanisms** exist. The chaos scheduler, symptom correlator, multi-incident store, executor policy and L4 guardrails do not.
 - Milestone **3 (TM Forum) has not started**; neither have 5–13.
-- **Unit tests: 51 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
+- **Unit tests: 57 pass, 1 Docker integration test skipped.** The fault scenarios run against a live managed lab.
 - All 15 new protocol/capacity faults now have **recorded passing runs** (2026-12-10 and 2026-12-11). `n3-packet-reordering` was the last gap and passed on 2026-12-11 with out-of-order evidence `[1, 4, 2, 5, 3, 6]`; `subscriber-key-mismatch` was re-run to completion with 8/8 recovery. The 15 have not yet been run as one single suite pass, but each passes individually and the lab is 8/8 healthy.
 
 **Verdict on `plan-v2.md`:** the design is strong, especially the harness seam, the multi-host §6 design and the answer-key/evaluation principle. But it is a specification, a status tracker and a work order all in one; it had drifted from the tree; and its 13-milestone, no-cut-line scope is not deliverable before an expo without a cut decision. This document fixes the drift and adds the missing execution plan.
@@ -201,7 +201,7 @@ Evidence files (gitignored): `.anl4-runtime/advanced-checks.jsonl`, `.anl4-runti
 | --- | --- |
 | 0 Reorder/contract | ✅ done |
 | 1 Inventory/data model | ✅ done (performance items open) |
-| 2 Multi-host orchestrator + managed core | 🚧 partial, single-host. **1A/1B and the 1D laptop path done** (inventory → design → 8/8). 1C multi-host, 1E change service, 1F node agent, 1G host checks, 1H spikes and 1I 2VM remain. |
+| 2 Multi-host orchestrator + managed core | ✅ **laptop scope complete** (inventory → design → deploy → change → recover → down; 8/8). Multi-host reconciler, node agent and 2VM scale-out deferred to the scale phase (D20). |
 | 3 TM Forum tier 1 | not started |
 | 4 Faults/chaos/assurance/L3-L4 | 🚧 partial (injectors + scenario runner; no scheduler/correlator/executor/guardrails) |
 | 5 Harness + partner portal | not started |
@@ -339,7 +339,16 @@ The gate is one orchestrator path: `dev-small` on `laptop`, `laptop-overlay` and
 
 **Acceptance evidence:** `anl4 up --scenario dev-managed --profile laptop` deployed the inventory-derived lab into the `anl4-inventory` stack and reported **8/8 probes** (`gnb-east-1` 2/2, `gnb-west-1` 3/3, `gnb-west-2` 3/3), with traffic leaving each C-RAN through its own UPF/edge path. The legacy `anl4-managed-core` lab stayed 8/8 alongside it. 51 unit tests pass.
 
-**Still open:** 1C (driver-based multi-host reconciler), 1E (change service `/api/network/changes`), 1F (node agent), the rest of 1G (`host check/prepare`), 1H spikes, and the 1I 2VM step. `laptop-overlay`/`laptop-2vm` plan correctly but `up` refuses them until 1C. The 2VM step is blocked on VMs; per the exit rule, **M2 is not marked done**.
+**Laptop scope is complete (2026-12-11).** Added after the first 8/8 deploy: managed-container labels and probe attribution so the live collector and incident tracker see the inventory lab; `anl4 check`; `--ues 6..10`; a pure change service (`anl4/network/changes.py`) with `add-gnb`, `add-ues`, `remove-gnb`; subscriber cleanup on removal; saved inventory + design in `.anl4-runtime/deployments/`.
+
+**Acceptance evidence (live, `anl4-inventory`):**
+- fresh `up` → 8/8; `down` removed 26 containers and 9 networks; `up` again → 8/8.
+- `add-gnb demo-1 --ues 2` → 10/10; `add-ues gnb-demo-1 --count 1` → 11/11; `remove-gnb gnb-demo-1` → 8/8.
+- stopping `gnb-west-1-gnb` then `up` → 8/8 (reconvergence).
+- stopping `gnb-east-1-gnb` opened a managed incident after three failed samples ("gNodeB container is not running") and `up` recovered to 8/8.
+- `plan --ues 6` and `--ues 10` fit the laptop budget; `check` reports the engine at 32 CPU / 31.2 GB against a 16/16 budget.
+
+**Deferred to the scale phase (D20):** 1C (driver-based multi-host reconciler), 1F (node agent), 1H spikes, and the 2VM/on-prem acceptance. `laptop-overlay`/`laptop-2vm` plan correctly but `up` refuses them by design until 1C.
 
 **1A. Profiles and domain model (3–4 days)**
 
@@ -524,6 +533,7 @@ Never cut: M2 (one code path), the harness seam, the answer key, verification-be
 | D17 | TM Forum AN level assessment document/version and minimum evidence to claim L4 | M11 | Owner | **Open** |
 | D18 | Slicing support on pinned Open5GS/UERANSIM | M13 | Engineering | **Open** |
 | D19 | Energy model: declared power per gNodeB, coverage-overlap groups | M13 | Owner | **Open** |
+| D20 | Defer the two-VM build and multi-host scale-out; finish and demo the single-host laptop path first, then add scale | — | Owner | **Decided 2026-12-11** |
 
 ---
 
@@ -565,3 +575,4 @@ A scenario is "verified" only when a recorded run shows `passed: true`, `recover
 | 2026-12-11 | Verification update: fresh 8/8 redeploy; `n3-packet-reordering` and `subscriber-key-mismatch` passed, so all 15 advanced faults now have recorded passing runs. |
 | 2026-12-11 | Phase A closed (LiveHub producer, tunnel-owner probe join, edit gate removed, grouped UE grid). M2 1A/1B landed: deployment profiles, `Host`/placement, host and network drivers, `anl4 plan`; 48 unit tests pass. M2 remains open (1C–1I; step 2 blocked by no VMs). |
 | 2026-12-11 | M2 1D (single-host path) landed: `dev-managed` scenario, inventory→design adapter, profile-driven addressing, parameterised managed deployer, `anl4 up/status/down`; laptop acceptance deployed **8/8**. Hyper-V VM scripts delivered for 1I. 51 unit tests pass; M2 remains open (1C, 1E–1H, 2VM). |
+| 2026-12-11 | M2 **laptop scope complete** (D20 defers multi-host/2VM): managed labels + probe attribution, `anl4 check`, `--ues 6..10`, add/append/remove change service, subscriber cleanup, saved inventory/design. Live acceptance: 8/8 deploy, 10/10 add, 11/11 append, 8/8 remove, stop/recover reconvergence, incident detection. 57 unit tests pass. |

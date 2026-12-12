@@ -48,7 +48,7 @@ def design_from_inventory(document: InventoryDocument) -> ManagedDesign:
                 raise ValueError(f"Address plan has no {key}")
         gnbs = sorted((entity for entity in document.entities
                        if isinstance(entity, GNodeB) and entity.cu_site_id == cran.id),
-                      key=lambda entity: entity.id)
+                      key=lambda entity: entity.gnb_id)
         if not gnbs:
             raise ValueError(f"C-RAN {cran.id} has no gNodeBs")
         cells = []

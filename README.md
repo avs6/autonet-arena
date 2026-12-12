@@ -94,7 +94,17 @@ python -m anl4 status
 python -m anl4 down
 ```
 
-`plan` prints the pods, host budgets and the derived deployer design without touching Docker. `up` deploys the inventory-derived core, UPFs, gNodeBs, UE blocks and probes into the `anl4-inventory` stack and prints the live probe baseline; it leaves the legacy `anl4-managed-core` stack alone. `status` samples the saved design and `down` removes the stack.
+`plan` prints the pods, host budgets and the derived deployer design without touching Docker. `up` deploys the inventory-derived core, UPFs, gNodeBs, UE blocks and probes into the `anl4-inventory` stack and prints the live probe baseline; it leaves the legacy `anl4-managed-core` stack alone. `status` samples the saved design and `down` removes the stack. `check` verifies each profile host's Docker endpoint and CPU/memory budget.
+
+Live changes edit the saved inventory, re-place it and reconcile the same stack:
+
+```sh
+python -m anl4 add-gnb --name demo-1 --cran cran-west --ues 2
+python -m anl4 add-ues --gnb gnb-demo-1 --count 1
+python -m anl4 remove-gnb --gnb gnb-demo-1
+```
+
+New UEs use the gNodeB's reserved IMSI range, so a block stays contiguous. Removing a gNodeB also removes its UE/subscriber records. `up` and `plan` accept `--ues 6` through `--ues 10` for the managed scenario.
 
 The current deployer targets **one Docker Engine**. `laptop-overlay` and `laptop-2vm` plan correctly (placement, drivers and addresses) but `up` refuses them until the driver-based multi-host reconciler lands. The two-VM rehearsal setup is in [`deploy/hyperv/`](deploy/hyperv/).
 
