@@ -1,0 +1,158 @@
+"""Incidents, proposals, autonomy and audit for the assurance core."""
+
+from dataclasses import asdict
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from anl4.api.security import local_write
+from anl4.assurance.incidents import Symptom
+from anl4.assurance.state import AssuranceState
+
+
+router = APIRouter(prefix="/api/assurance")
+
+
+class SymptomSpec(BaseModel):
+    type: str = Field(min_length=1, max_length=80)
+    entity_id: str = Field(min_length=1, max_length=100)
+    detail: str = ""
+    count: int = Field(default=1, ge=1)
+
+
+class SymptomRequest(BaseModel):
+    symptoms: list[SymptomSpec] = Field(min_length=1, max_length=100)
+
+
+class ProposalRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=80)
+    params: dict = Field(default_factory=dict)
+    context: dict = Field(default_factory=dict)
+
+
+class DecisionRequest(BaseModel):
+    user: str = Field(min_length=1, max_length=100)
+    reason: str = ""
+
+
+class AutonomyRequest(BaseModel):
+    default_level: int | None = Field(default=None, ge=0, le=5)
+    levels: dict[str, int] | None = None
+    kill_switch: bool | None = None
+
+
+class KillSwitchRequest(BaseModel):
+    engage: bool
+
+
+def _state(request: Request) -> AssuranceState:
+    state = getattr(request.app.state, "assurance", None)
+    if state is None:
+        raise HTTPException(503, "The assurance service is not configured")
+    return state
+
+
+@router.get("/state")
+def state_view(request: Request):
+    state = _state(request)
+    return {
+        "incidents": [asdict(incident) for incident in state.store.list()],
+        "proposals": [asdict(proposal) for proposal in state.executor.proposals.values()],
+        "autonomy": {"default_level": state.policy.default_level,
+                     "levels": state.policy.levels,
+                     "kill_switch": state.policy.kill_switch},
+        "actions": state.catalog.names(),
+        "chaos": {"active": len(state.scheduler.active()),
+                  "injections": [asdict(item) for item in state.scheduler.answer.all()]},
+    }
+
+
+@router.get("/incidents")
+def list_incidents(request: Request):
+    return [asdict(incident) for incident in _state(request).store.list()]
+
+
+@router.get("/incidents/{incident_id}")
+def get_incident(incident_id: str, request: Request):
+    incident = _state(request).store.get(incident_id)
+    if incident is None:
+        raise HTTPException(404, "Unknown incident")
+    return asdict(incident)
+
+
+@router.post("/symptoms", dependencies=[Depends(local_write)])
+def add_symptoms(payload: SymptomRequest, request: Request):
+    state = _state(request)
+    symptoms = [Symptom(type=item.type, entity_id=item.entity_id, detail=item.detail,
+                        count=item.count) for item in payload.symptoms]
+    try:
+        touched = state.observe(symptoms)
+    except FileNotFoundError as error:
+        raise HTTPException(409, str(error)) from error
+    return [asdict(incident) for incident in touched]
+
+
+@router.get("/proposals")
+def list_proposals(request: Request):
+    return [asdict(proposal) for proposal in _state(request).executor.proposals.values()]
+
+
+@router.post("/incidents/{incident_id}/proposals", dependencies=[Depends(local_write)])
+def submit_proposal(incident_id: str, payload: ProposalRequest, request: Request):
+    state = _state(request)
+    if state.store.get(incident_id) is None:
+        raise HTTPException(404, "Unknown incident")
+    try:
+        proposal = state.executor.submit(incident_id, payload.action, payload.params,
+                                         policy=state.policy, context=payload.context)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return asdict(proposal)
+
+
+@router.post("/proposals/{proposal_id}/approve", dependencies=[Depends(local_write)])
+def approve_proposal(proposal_id: str, payload: DecisionRequest, request: Request):
+    state = _state(request)
+    if proposal_id not in state.executor.proposals:
+        raise HTTPException(404, "Unknown proposal")
+    return asdict(state.executor.approve(proposal_id, payload.user))
+
+
+@router.post("/proposals/{proposal_id}/decline", dependencies=[Depends(local_write)])
+def decline_proposal(proposal_id: str, payload: DecisionRequest, request: Request):
+    state = _state(request)
+    if proposal_id not in state.executor.proposals:
+        raise HTTPException(404, "Unknown proposal")
+    return asdict(state.executor.decline(proposal_id, payload.user, payload.reason))
+
+
+@router.get("/audit")
+def audit(request: Request):
+    return _state(request).audit.all()
+
+
+@router.put("/autonomy", dependencies=[Depends(local_write)])
+def update_autonomy(payload: AutonomyRequest, request: Request):
+    state = _state(request)
+    if payload.default_level is not None:
+        state.policy.default_level = payload.default_level
+    if payload.levels:
+        for key, level in payload.levels.items():
+            state.policy.set_level(key, level)
+    if payload.kill_switch is not None:
+        state.policy.kill_switch = payload.kill_switch
+    return {"default_level": state.policy.default_level, "levels": state.policy.levels,
+            "kill_switch": state.policy.kill_switch}
+
+
+@router.post("/kill-switch", dependencies=[Depends(local_write)])
+def kill_switch(payload: KillSwitchRequest, request: Request):
+    state = _state(request)
+    if payload.engage:
+        state.policy.kill()
+    else:
+        state.policy.restore()
+    state.audit.record(actor="operator", action="kill-switch",
+                       outcome="engaged" if payload.engage else "released")
+    return {"kill_switch": state.policy.kill_switch}

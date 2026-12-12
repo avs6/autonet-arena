@@ -135,6 +135,12 @@ curl -X POST http://127.0.0.1:8184/tmf-api/resourceOrderManagement/v4/resourceOr
 
 Orders and hub registrations persist in `.anl4-runtime/tmf/<stack>.json`; an order interrupted by a console restart is marked failed on load. Pinned versions and scope are in [`anl4/tmf/VERSIONS.md`](anl4/tmf/VERSIONS.md). The TM Forum conformance kit has not been run; that remains open check D7.
 
+## Assurance and autonomy
+
+`/api/assurance` exposes incidents, proposals, approvals, autonomy and audit. A proposal re-checks live preconditions, applies the action, verifies the result and rolls back on failure. At **L3** a named operator must approve; at **L4** a certified action runs automatically; the kill switch returns to L3 immediately. Failed verification rolls back and escalates. Supported actions today: `restart_gnb` (certified) and `restart_nf` (approval only).
+
+The assurance core also includes a seeded chaos scheduler with a hidden answer key, a symptom correlator that groups by the lowest common inventory dependency, a multi-incident store and answer-key scoring. Driving the scheduler through the live fault injectors and showing the scorecards in the console are the remaining Milestone 4 integration steps.
+
 ## Start the browser console
 
 Ensure Ollama is running and `qwen3.5:9b` is available. To use another model or a different local Ollama address, set `ANL4_MODEL` or `ANL4_OLLAMA_URL` before launching the console.

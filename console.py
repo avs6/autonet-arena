@@ -39,7 +39,9 @@ from anl4.api.ues import router as ues_router
 from anl4.api.live import LiveHub, router as live_router
 from anl4.api.lab_profiles import router as lab_profiles_router
 from anl4.api.fault_scenarios import router as fault_scenarios_router, setup as setup_fault_scenarios
+from anl4.api.assurance import router as assurance_router
 from anl4.api.managed import router as managed_router
+from anl4.assurance.state import AssuranceState
 from anl4.tmf import TmfService, router as tmf_router
 from anl4.domain.lab_profiles import templates as lab_profile_templates
 from anl4.domain.profile_store import LabProfileStore
@@ -333,6 +335,9 @@ async def lifespan(app):
         stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"),
         profile=os.environ.get("ANL4_TMF_PROFILE", "laptop"),
         tracker=runtime.managed_tracker)
+    runtime.assurance = AssuranceState(
+        stack=os.environ.get("ANL4_TMF_STACK", "anl4-inventory"),
+        profile=os.environ.get("ANL4_TMF_PROFILE", "laptop"))
     runtime.live = {"observation": None, "incident": None, "simulation": None, "error": None, "flow": []}
     runtime.settings = load_settings()
     runtime.credential = None
@@ -564,5 +569,6 @@ app.include_router(live_router)
 app.include_router(lab_profiles_router)
 app.include_router(fault_scenarios_router)
 app.include_router(managed_router)
+app.include_router(assurance_router)
 app.include_router(tmf_router)
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="console")
