@@ -12,6 +12,7 @@ An **Autonomous Network Harness** (ANH, "harness" for short) is what investigate
 4. Your harness calls tools with that token, decides, and replies with a **HarnessResult**: findings, plus at most two proposals.
 5. ANL4 records every event on the incident timeline. The first finding becomes the incident's diagnosis, and the first harness's proposals go to the executor.
 6. ANL4 revokes the token as soon as you reply.
+7. If you found nothing and telemetry then adds a symptom, ANL4 waits 8 seconds and asks you again, with a new token and the longer symptom list. It asks at most four times per incident.
 
 ## 1. Build the endpoint
 

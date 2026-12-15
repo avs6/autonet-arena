@@ -38,6 +38,7 @@ from anl4.topology.models import Topology, TopologySpec
 from anl4.topology.store import TopologyStore, entity_diff
 
 SETTLE_S = 8
+MAX_LOOKS = 4  # per incident: a symptom that comes and goes must not keep harnesses running
 LADDER_AFTER_S = 8  # past the messages that follow an incident resolving
 KEEP_LADDERS = 500
 VERIFY_TIMEOUT_S = 90
@@ -216,14 +217,31 @@ class Runtime:
     def _incident_opened(self, incident: Incident):
         harnesses = list(self.settings.harnesses_on_open)
         if harnesses:
-            threading.Timer(SETTLE_S, self._investigate_all, args=(incident.id, harnesses)).start()
+            threading.Thread(target=self._investigate_all, args=(incident, harnesses), daemon=True).start()
 
-    def _investigate_all(self, incident_id: str, harnesses: list[str]):
-        for index, name in enumerate(harnesses):
-            try:
-                self.run_harness(incident_id, name, propose=index == 0)
-            except Exception as error:  # noqa: BLE001 - recorded on the run
-                self.incident_event(incident_id, "harness_failed", harness=name, error=str(error))
+    def _investigate_all(self, incident: Incident, harnesses: list[str]):
+        """Run every harness; those that found nothing look again when telemetry adds a symptom. Some faults
+        show late: a UPF takes about 10 s to notice that its SMF is gone."""
+        waiting = list(harnesses)
+        for _ in range(MAX_LOOKS):
+            time.sleep(SETTLE_S)
+            seen = self._symptoms_raised(incident)
+            for name in list(waiting):
+                try:
+                    if self.run_harness(incident.id, name, propose=name == harnesses[0])["findings"]:
+                        waiting.remove(name)
+                except Exception as error:  # noqa: BLE001 - recorded on the run
+                    self.incident_event(incident.id, "harness_failed", harness=name, error=str(error))
+            version = self.version
+            while waiting and incident.status == "open" and self._symptoms_raised(incident) == seen:
+                version = self.wait_change(version, 5)
+            if not waiting or incident.status != "open":
+                return
+
+    def _symptoms_raised(self, incident: Incident) -> int:
+        with self.incidents.lock:
+            return sum(event["kind"] == "symptom" and event.get("state") in ("new", "returned")
+                       for event in incident.timeline)
 
     def incident_event(self, incident_id: str, kind: str, **data):
         incident = self.incidents.get(incident_id)
@@ -245,16 +263,17 @@ class Runtime:
         topology = self.topology()
         cran = topology.cran_of(incident.scope)
         scope_ids = [incident.scope] + ([cran.id] if cran and cran.id != incident.scope else [])
-        opened = datetime.fromisoformat(incident.opened_at)
+        budget = Budget(wall_seconds=180, max_tool_calls=25)
+        deadline = max(datetime.fromisoformat(incident.opened_at).timestamp() + 300, time.time() + budget.wall_seconds)
         return IncidentEnvelope(
             incident_id=incident.id, opened_at=incident.opened_at,
-            deadline=datetime.fromtimestamp(opened.timestamp() + 300, timezone.utc).isoformat(),
+            deadline=datetime.fromtimestamp(deadline, timezone.utc).isoformat(),
             symptoms=[Symptom(symptom_id=f"s{index}", type=s.type, entity_id=s.entity_id, first_seen=s.first_seen,
                               count=s.count, detail=s.detail) for index, s in enumerate(incident.symptoms)],
             scope=Scope(entity_ids=scope_ids),
             tool_endpoint=ToolEndpoint(url=f"{self.base_url}/mcp", http_fallback_url=f"{self.base_url}/api/tools",
                                        token=token or "", expires_at=now_iso()) if token else None,
-            budget=Budget(wall_seconds=180, max_tool_calls=25),
+            budget=budget,
             policy_hint=PolicyHint(proposable_actions=sorted(self.executor.actions), max_proposals=2))
 
     def run_harness(self, incident_id: str, name: str, propose: bool = True) -> dict:

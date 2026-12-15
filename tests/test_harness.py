@@ -141,3 +141,21 @@ def test_ladder_marks_unanswered_requests_and_merges_repeats():
         ("Service Request", "ok", 1), ("Service Accept", "ok", 1), ("N2 association lost", "failed", 1),
         ("PFCP Session Establishment Request", "missing", 1), ("note", None, None), ("NG Setup Request", "missing", 1)]
     assert [row["entity"] for row in rows if row.get("protocol") in ("SCTP", "PFCP")] == ["gnb-a", "upf-a"]
+
+
+def test_a_harness_that_found_nothing_looks_again_when_a_symptom_arrives(runtime, monkeypatch):
+    monkeypatch.setattr("anl4.runtime.SETTLE_S", 0)
+    topology, missing = runtime.topology(), ("pdu_session_missing", "cran-2-gnb-1-ues")
+    looks = []
+
+    def run(incident_id, name, propose):
+        looks.append((name, propose))
+        if len(looks) == 2:  # arrives while the first look is still running
+            runtime.correlator.update(topology, {missing: "", ("pfcp_peer_lost", "cran-2-upf"): ""})
+        return {"findings": ["found"] if name == "second" or len(looks) > 2 else []}
+
+    monkeypatch.setattr(runtime, "run_harness", run)
+    runtime.correlator.on_open = lambda incident: None
+    incident = runtime.correlator.update(topology, {missing: ""})[0]
+    runtime._investigate_all(incident, ["first", "second"])
+    assert looks == [("first", True), ("second", False), ("first", True)]
