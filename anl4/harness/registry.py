@@ -1,107 +1,84 @@
-"""Persistent harness registry and adapter factory."""
+"""Which harnesses exist: the two built-ins plus remote ones registered over the API."""
 
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
-from anl4.harness.adapters.remote.adapter import RemoteAdapter
-from anl4.harness.builtin import DeepAgentsV1Adapter
-from anl4.harness.adapters.rules.adapter import RulesAdapter
-from anl4.harness.conformance import run_conformance
+import httpx
 
+from anl4.config import CONFIG
+from anl4.harness.contract.v1 import HarnessResult, IncidentEnvelope
+from anl4.harness.llm import LlmHarness
+from anl4.harness.rules import RulesHarness
 
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_PATH = ROOT / ".anl4-runtime" / "harnesses.json"
-
-DEFAULTS = {
-    "rules": {
-        "kind": "in-process", "description": "Deterministic rules baseline",
-        "settings_schema": {}, "owner": None, "enabled": True,
-    },
-    "deepagents": {
-        "kind": "in-process", "description": "Deep Agents with a rules fallback",
-        "settings_schema": {
-            "provider": {"type": "string"},
-            "base_url": {"type": "string"},
-            "model": {"type": "string"},
-            "api_key": {"type": "secret"},
-        },
-        "owner": None, "enabled": True,
-    },
+BUILTINS = {
+    "rules": {"kind": "builtin", "description": "Fixed troubleshooting procedure over the tools (baseline)"},
+    "llm": {"kind": "builtin", "description": "Tool-calling LLM using the model in Settings"},
 }
+
+
+class RemoteHarness:
+    """A harness running elsewhere. It receives the envelope (with a tool endpoint and token)
+    and returns a HarnessResult, optionally with events."""
+
+    def __init__(self, name: str, endpoint: str, api_key: str | None = None, timeout: float = 180):
+        self.name, self.endpoint, self.api_key, self.timeout = name, endpoint, api_key, timeout
+
+    def investigate(self, envelope: IncidentEnvelope, client, emit) -> HarnessResult:
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        try:
+            response = httpx.post(self.endpoint, json=envelope.model_dump(mode="json"), headers=headers,
+                                  timeout=self.timeout)
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as error:  # noqa: BLE001 - a remote failure is a failed run
+            return HarnessResult(status="failed", summary=f"Remote harness unavailable: {error}")
+        for event in payload.get("events", []):
+            emit(event.get("type", "log"), event.get("data", event))
+        try:
+            return HarnessResult.model_validate(payload.get("result", payload))
+        except Exception as error:  # noqa: BLE001
+            return HarnessResult(status="failed", summary=f"Remote result violates the contract: {error}")
 
 
 class HarnessRegistry:
     def __init__(self, path: Path | None = None):
-        self.path = Path(path) if path else DEFAULT_PATH
-        self.entries: dict[str, dict] = {}
-        self.load()
+        self.path = Path(path or CONFIG.runtime_dir / "harnesses.json")
+        self.remote: dict[str, dict] = (json.loads(self.path.read_text(encoding="utf-8"))
+                                        if self.path.exists() else {})
 
-    def load(self):
-        saved = {}
-        if self.path.exists():
-            saved = json.loads(self.path.read_text(encoding="utf-8")).get("harnesses", {})
-        self.entries = {name: dict(entry) for name, entry in DEFAULTS.items()}
-        self.entries.update(saved)
-
-    def save(self):
+    def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        pending = self.path.with_suffix(".tmp")
-        pending.write_text(json.dumps({"harnesses": self.entries}, indent=2),
-                           encoding="utf-8")
-        pending.replace(self.path)
+        self.path.write_text(json.dumps(self.remote, indent=2), encoding="utf-8")
 
-    def list(self, owner: str | None = None):
-        return [{"name": name, **entry}
-                for name, entry in sorted(self.entries.items())
-                if owner is None or entry.get("owner") in (None, owner)]
+    def list(self) -> list[dict]:
+        rows = [{"name": name, **meta} for name, meta in BUILTINS.items()]
+        rows += [{"name": name, "kind": "remote", "description": meta.get("description", ""),
+                  "endpoint": meta["endpoint"]} for name, meta in self.remote.items()]
+        return rows
 
-    def get(self, name: str):
-        entry = self.entries.get(name)
-        return {"name": name, **entry} if entry else None
+    def names(self) -> list[str]:
+        return [row["name"] for row in self.list()]
 
-    def register(self, name: str, kind: str, *, endpoint: str | None = None,
-                 api_key_env: str | None = None, description: str = "",
-                 settings_schema: dict | None = None, owner: str | None = None):
-        if kind not in {"in-process", "remote"}:
-            raise ValueError("kind must be in-process or remote")
-        if kind == "in-process" and name not in DEFAULTS:
-            raise ValueError("in-process harnesses must be rules or deepagents")
-        if kind == "remote" and not endpoint:
-            raise ValueError("a remote harness needs an endpoint")
-        if name in DEFAULTS:
-            raise ValueError("built-in harnesses cannot be replaced")
-        entry = {"kind": kind, "description": description,
-                 "settings_schema": settings_schema or {}, "owner": owner,
-                 "enabled": True}
-        if kind == "remote":
-            entry.update(endpoint=endpoint, api_key_env=api_key_env)
-        self.entries[name] = entry
-        self.save()
-        return {"name": name, **entry}
+    def register(self, name: str, endpoint: str, description: str = "", api_key: str | None = None) -> dict:
+        if name in BUILTINS:
+            raise ValueError("That name is reserved")
+        self.remote[name] = {"endpoint": endpoint, "description": description, "api_key": api_key}
+        self._save()
+        return {"name": name, "kind": "remote", "endpoint": endpoint, "description": description}
 
     def remove(self, name: str) -> bool:
-        if name in DEFAULTS:
-            raise ValueError("built-in harnesses cannot be removed")
-        removed = self.entries.pop(name, None) is not None
-        if removed:
-            self.save()
+        removed = self.remote.pop(name, None) is not None
+        self._save()
         return removed
 
     def adapter(self, name: str):
-        entry = self.entries.get(name)
-        if entry is None or not entry.get("enabled"):
-            raise ValueError(f"Harness {name} is not registered or is disabled")
-        if entry["kind"] == "in-process":
-            if name == "rules":
-                return RulesAdapter()
-            if name == "deepagents":
-                return DeepAgentsV1Adapter()
-            raise ValueError(f"No in-process adapter for {name}")
-        api_key = os.environ.get(entry["api_key_env"]) if entry.get("api_key_env") else None
-        return RemoteAdapter(name, entry["endpoint"], api_key)
-
-    def conformance(self, name: str) -> dict:
-        return run_conformance(self.adapter(name))
+        if name == "rules":
+            return RulesHarness()
+        if name == "llm":
+            return LlmHarness()
+        meta = self.remote.get(name)
+        if meta is None:
+            raise KeyError(name)
+        return RemoteHarness(name, meta["endpoint"], meta.get("api_key"))

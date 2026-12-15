@@ -1,0 +1,3 @@
+description: Added N3 latency on one gNodeB. Nothing fails; probes breach the latency SLO.
+steps:
+  - {at_s: 5, fault: n3-latency, target: 0, ttl_s: 240}

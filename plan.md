@@ -1,3 +1,5 @@
+> **Superseded by [plan-v4.md](plan-v4.md).** Kept for history only.
+
 # 5G standalone service assurance demo
 
 ## Goal

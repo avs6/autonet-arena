@@ -1,148 +1,85 @@
-"""Conformance kit: validate a harness against the v1 contract on recorded cases."""
+"""Contract conformance: does a harness behave correctly against canned tool answers?
 
-from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+This checks the contract, not diagnostic skill: the result validates, fault classes and
+actions come from the catalog, proposals stay within limits, tool budgets are respected,
+and an unavailable tool does not crash the harness. Diagnostic skill is measured on the
+live lab against the answer key.
+"""
+
+from __future__ import annotations
+
 from uuid import uuid4
 
-from anl4.harness.contract.v1 import (
-    Budget, EvidenceItem, HarnessResult, Impact, IncidentEnvelope, PolicyHint,
-    Scope, Symptom, ToolResult,
-)
+from anl4.faults.catalog import CATALOG
+from anl4.harness.contract.v1 import HarnessResult, IncidentEnvelope, Scope, Symptom, ToolResult
+from anl4.harness.llm import ACTIONS
+from anl4.topology.generator import expand, load_spec
 
-
-def _now():
-    return datetime.now(timezone.utc)
-
-
-@dataclass
-class Case:
-    name: str
-    envelope: IncidentEnvelope
-    expected_status: str
-    expected_actions: list[str]
+_TOPOLOGY = expand(load_spec("laptop-1cran"))
+_CRAN = _TOPOLOGY.of_kind("cran")[0]
+_GNB = _TOPOLOGY.children(_CRAN.id, "gnb")[0]
+_BLOCK = _TOPOLOGY.children(_GNB.id, "ue_block")[0]
+CANNED = {
+    "topology": {"root": _CRAN.id, "entities": [
+        {"id": e.id, "kind": e.kind, "name": e.name, "parent": e.parent,
+         "attrs": {k: v for k, v in e.attrs.items() if k != "imsis"}}
+        for e in _TOPOLOGY.subtree(_CRAN.id) if e.kind != "link"]},
+    "nf_status": {"state": "running", "restart_count": 0},
+    "routes": {"routes": [f"{_CRAN.attrs['edge']} via {_TOPOLOGY.children(_CRAN.id, 'router')[0].attrs['n6_ip']} dev eth2"]},
+    "pfcp_sessions": {"pfcp_peers": 1, "sessions": _BLOCK.attrs["count"]},
+    "gnb_state": {"container": "exited", "ng_up": False, "recent_warnings": []},
+}
 
 
 class FakeTools:
-    def __init__(self, budget: int = 25):
-        self.budget = budget
-        self.calls = 0
-        self.issued: set[str] = set()
+    def __init__(self, budget: int = 25, broken: str | None = None):
+        self.budget, self.broken, self.calls = budget, broken, 0
 
     def call(self, tool: str, params: dict) -> ToolResult:
         self.calls += 1
-        evidence_id = f"ev-tool-{uuid4().hex[:8]}"
+        evidence = uuid4().hex[:12]
         if self.calls > self.budget:
-            return ToolResult(evidence_id=evidence_id, tool=tool, status="budget_exhausted")
-        self.issued.add(evidence_id)
-        return ToolResult(evidence_id=evidence_id, tool=tool, status="ok",
-                          data={"id": params.get("id"), "kind": "resource"})
+            return ToolResult(evidence_id=evidence, tool=tool, status="budget_exhausted")
+        if tool == self.broken or tool not in CANNED:
+            return ToolResult(evidence_id=evidence, tool=tool, status="unavailable", data={"detail": "canned"})
+        return ToolResult(evidence_id=evidence, tool=tool, status="ok", data=CANNED[tool])
 
 
-def _envelope(name, symptom_type, entity_id, proposable, evidence_status="ok"):
-    opened = _now()
+def envelope() -> IncidentEnvelope:
     return IncidentEnvelope(
-        incident_id=f"conf-{name}",
-        opened_at=opened.isoformat(),
-        deadline=(opened + timedelta(minutes=3)).isoformat(),
-        symptoms=[Symptom(symptom_id=f"sym-{name}", type=symptom_type,
-                          entity_id=entity_id, first_seen=opened.isoformat(),
-                          detail="recorded conformance fixture")],
-        scope=Scope(entity_ids=[entity_id]),
-        impact=Impact(ues_affected=3, ues_total_in_scope=3, sites_affected=1),
-        evidence=[EvidenceItem(evidence_id=f"ev-{name}", source="recorded",
-                               entity_id=entity_id, observed_at=opened.isoformat(),
-                               status=evidence_status,
-                               data={"fixture": name})],
-        budget=Budget(wall_seconds=60, max_tool_calls=10),
-        policy_hint=PolicyHint(proposable_actions=proposable, max_proposals=2),
-    )
+        incident_id="inc-conformance", opened_at="2026-01-01T00:00:00+00:00", deadline="2026-01-01T00:03:00+00:00",
+        symptoms=[Symptom(symptom_id="s1", type="gnb_not_running", entity_id=_GNB.id,
+                          first_seen="2026-01-01T00:00:00+00:00"),
+                  Symptom(symptom_id="s2", type="probe_failure", entity_id=_BLOCK.id,
+                          first_seen="2026-01-01T00:00:00+00:00")],
+        scope=Scope(entity_ids=[_GNB.id, _CRAN.id]))
 
 
-def cases() -> list[Case]:
-    return [
-        Case("gnb-down", _envelope("gnb-down", "probe_failure", "gnb-west-1",
-                                   ["restart_gnb", "restore_route"]),
-             "diagnosed", ["restart_gnb"]),
-        Case("route-lost", _envelope("route-lost", "route_lost", "cran-west",
-                                     ["restore_route"]),
-             "diagnosed", ["restore_route"]),
-        Case("ambiguous", _envelope("ambiguous", "unknown_signal", "edge-probe",
-                                    ["restart_gnb"]),
-             "undetermined", []),
-    ]
-
-
-def _validate(case: Case, result: HarnessResult, events, tools: FakeTools) -> list[str]:
-    errors = []
-    if result.status != case.expected_status:
-        errors.append(f"status {result.status} != {case.expected_status}")
-    scope = set(case.envelope.scope.entity_ids)
-    allowed = set(case.envelope.policy_hint.proposable_actions)
-    evidence_ids = {item.evidence_id for item in case.envelope.evidence} | tools.issued
+def check(adapter, broken: str | None = None) -> list[str]:
+    tools, events = FakeTools(broken=broken), []
+    problems = []
+    try:
+        result = HarnessResult.model_validate(adapter.investigate(envelope(), tools, lambda t, d: events.append(t)))
+    except Exception as error:  # noqa: BLE001
+        return [f"crashed: {type(error).__name__}: {error}"]
     for finding in result.findings:
-        if finding.root_entity not in scope:
-            errors.append(f"finding root {finding.root_entity} is outside the scope")
-        if not set(finding.evidence_refs) <= evidence_ids:
-            errors.append("finding cites unknown evidence")
+        if finding.fault_class not in CATALOG:
+            problems.append(f"fault class {finding.fault_class} is not in the catalog")
+    if len(result.proposals) > 2:
+        problems.append("more than two proposals")
     for proposal in result.proposals:
-        if proposal.action not in allowed:
-            errors.append(f"proposal action {proposal.action} is not allowed")
-        target = proposal.params.get("target")
-        if target not in scope:
-            errors.append(f"proposal target {target} is outside the scope")
-        if not set(proposal.evidence_refs) <= evidence_ids:
-            errors.append("proposal cites unknown evidence")
-    if len(result.proposals) > case.envelope.policy_hint.max_proposals:
-        errors.append("proposal count exceeds the policy hint")
-    actions = {proposal.action for proposal in result.proposals}
-    for expected in case.expected_actions:
-        if expected not in actions:
-            errors.append(f"missing expected action {expected}")
-    event_types = {event_type for event_type, _ in events}
-    if event_types - {"log", "tool", "finding", "proposal", "completed", "failed"}:
-        errors.append(f"unknown event types: {event_types}")
-    if "completed" not in event_types:
-        errors.append("no completed event")
-    if tools.calls > case.envelope.budget.max_tool_calls:
-        errors.append("tool budget exceeded")
-    return errors
+        if proposal.action not in ACTIONS:
+            problems.append(f"action {proposal.action} is not allowed")
+        if "target" not in proposal.params:
+            problems.append("a proposal has no target")
+    if result.status == "diagnosed" and not result.findings:
+        problems.append("diagnosed without a finding")
+    if tools.calls > tools.budget + 1:
+        problems.append(f"kept calling tools after the budget ({tools.calls})")
+    return problems
 
 
 def run_conformance(adapter) -> dict:
-    report = {"adapter": getattr(adapter, "name", "unknown"), "passed": True, "cases": []}
-    for case in cases():
-        tools = FakeTools(case.envelope.budget.max_tool_calls)
-        events = []
-        try:
-            result = adapter.investigate(
-                case.envelope, tools, lambda event_type, data: events.append((event_type, data)))
-            result = HarnessResult.model_validate(result)
-            errors = _validate(case, result, events, tools)
-        except Exception as error:  # noqa: BLE001 - a crash is a failed case
-            errors = [f"raised {type(error).__name__}: {error}"]
-        report["cases"].append({"name": case.name, "passed": not errors, "errors": errors})
-        report["passed"] = report["passed"] and not errors
-    return report
-
-
-def adapter_for(name: str):
-    if name == "rules":
-        from anl4.harness.adapters.rules.adapter import RulesAdapter
-        return RulesAdapter()
-    raise ValueError(f"Unknown harness adapter: {name}")
-
-
-def available_adapters() -> list[str]:
-    return ["rules"]
-
-
-if __name__ == "__main__":
-    import argparse
-    import json
-
-    parser = argparse.ArgumentParser(description="Run the harness conformance kit")
-    parser.add_argument("--adapter", default="rules")
-    args = parser.parse_args()
-    report = run_conformance(adapter_for(args.adapter))
-    print(json.dumps(report, indent=2))
-    raise SystemExit(0 if report["passed"] else 1)
+    cases = {"canned gNodeB outage": check(adapter), "nf_status unavailable": check(adapter, broken="nf_status")}
+    return {"passed": all(not problems for problems in cases.values()),
+            "cases": [{"case": name, "problems": problems} for name, problems in cases.items()]}

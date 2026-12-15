@@ -64,12 +64,13 @@ class ToolGateway:
         if tool not in self.providers:
             return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
                               status="not_found", data={"detail": "unknown tool"})
-        entity = params.get("entity_id") or params.get("id")
         allowed = grant.scope | set(self.neighbours(grant.scope))
-        if entity and entity not in allowed:
-            return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
-                              status="out_of_scope",
-                              data={"detail": f"{entity} is outside the incident scope"})
+        for key in ("entity_id", "from_id", "to"):
+            entity = params.get(key)
+            if entity and entity != "gateway" and entity not in allowed:
+                return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
+                                  status="out_of_scope",
+                                  data={"detail": f"{entity} is outside the incident scope"})
         if grant.calls >= grant.max_calls:
             return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
                               status="budget_exhausted",
@@ -77,9 +78,9 @@ class ToolGateway:
         grant.calls += 1
         try:
             data = self.providers[tool].handler(params)
-        except KeyError:
+        except KeyError as error:
             return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
-                              status="not_found", data={"detail": str(params)})
+                              status="not_found", data={"detail": f"unknown entity {error}"})
         except TimeoutError as error:
             return ToolResult(evidence_id=uuid4().hex[:12], tool=tool,
                               status="timeout", data={"detail": str(error)})

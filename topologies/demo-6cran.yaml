@@ -1,0 +1,10 @@
+# Largest laptop lab: six C-RANs, twelve gNodeBs, 96 UEs. Needs ~16 GB RAM.
+name: demo-6cran
+city: dallas
+crans:
+  - {id: cran-1, gnbs: 2, ues_per_gnb: 8}
+  - {id: cran-2, gnbs: 2, ues_per_gnb: 8}
+  - {id: cran-3, gnbs: 2, ues_per_gnb: 8}
+  - {id: cran-4, gnbs: 2, ues_per_gnb: 8}
+  - {id: cran-5, gnbs: 2, ues_per_gnb: 8}
+  - {id: cran-6, gnbs: 2, ues_per_gnb: 8}

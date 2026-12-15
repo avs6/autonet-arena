@@ -1,0 +1,4 @@
+description: Two subscriber faults with the same symptom on different UE blocks, 30 s apart. Only evidence tells them apart.
+steps:
+  - {at_s: 5, fault: subscriber-deprovisioned, target: 0, ttl_s: 240}
+  - {at_s: 35, fault: wrong-subscriber-key, target: 3, ttl_s: 240}

@@ -1,1 +1,1 @@
-"""Typed telemetry events and local sinks."""
+"""Telemetry collection: lab state sampled into per-entity signals."""

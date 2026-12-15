@@ -1,0 +1,95 @@
+"""The rules harness on canned tool answers, and the gateway's scope and budget."""
+
+from uuid import uuid4
+
+from anl4.harness.contract.v1 import IncidentEnvelope, Scope, Symptom, ToolResult, ToolSpec
+from anl4.harness.conformance import run_conformance
+from anl4.harness.gateway import GatewayClient, Provider, ToolGateway
+from anl4.harness.rules import RulesHarness
+from anl4.topology.generator import expand, load_spec
+
+TOPOLOGY = expand(load_spec("laptop-3cran"))
+
+
+class Lab:
+    """Canned tool answers for a healthy cran-2 unless overridden."""
+
+    def __init__(self, overrides=None):
+        self.overrides = overrides or {}
+        self.calls = []
+
+    def call(self, tool, params):
+        self.calls.append(tool)
+        entity = params.get("entity_id") or params.get("from_id")
+        data = self.overrides.get((tool, entity)) or self.default(tool, params)
+        return ToolResult(evidence_id=uuid4().hex[:8], tool=tool, status="ok", data=data)
+
+    def default(self, tool, params):
+        if tool == "topology":
+            return {"entities": [{"id": e.id, "kind": e.kind, "name": e.name, "parent": e.parent,
+                                  "attrs": e.attrs} for e in TOPOLOGY.subtree(params["entity_id"])]}
+        if tool == "nf_status":
+            return {"state": "running"}
+        if tool == "routes":
+            return {"routes": [f"{TOPOLOGY.get('cran-2').attrs['edge']} via 10.61.6.2 dev eth2"]}
+        if tool == "pfcp_sessions":
+            return {"pfcp_peers": 1, "sessions": 8}
+        if tool == "gnb_state":
+            return {"container": "running", "ng_up": True, "recent_warnings": []}
+        if tool == "ping":
+            return {"reachable": True}
+        if tool == "ue_state":
+            return {"recent_errors": []}
+        return {}
+
+
+def envelope(*symptoms, scope=("cran-2-gnb-1", "cran-2")):
+    return IncidentEnvelope(incident_id="i", opened_at="2026-01-01T00:00:00+00:00", deadline="2026-01-01T00:05:00+00:00",
+                            symptoms=[Symptom(symptom_id=str(n), type=t, entity_id=e, first_seen="2026-01-01T00:00:00+00:00")
+                                      for n, (t, e) in enumerate(symptoms)], scope=Scope(entity_ids=list(scope)))
+
+
+def diagnose(lab, *symptoms, **kwargs):
+    result = RulesHarness().investigate(envelope(*symptoms, **kwargs), lab, lambda kind, data: None)
+    finding = result.findings[0] if result.findings else None
+    return (finding.fault_class, finding.root_entity) if finding else None, result
+
+
+def test_rules_harness_tells_near_twins_apart_from_ue_logs():
+    symptom = ("registration_failure", "cran-2-gnb-1-ues")
+    unknown = Lab({("ue_state", "cran-2-gnb-1-ues"): {"recent_errors": ["Initial Registration failed [PLMN_NOT_ALLOWED]"]}})
+    bad_key = Lab({("ue_state", "cran-2-gnb-1-ues"): {"recent_errors": ["UNSPECIFIED_PROTOCOL_ERROR"]}})
+    assert diagnose(unknown, symptom)[0] == ("subscriber-deprovisioned", "cran-2-gnb-1-ues")
+    assert diagnose(bad_key, symptom)[0] == ("wrong-subscriber-key", "cran-2-gnb-1-ues")
+
+
+def test_rules_harness_localises_a_missing_route_and_proposes_the_catalog_action():
+    edge = TOPOLOGY.get("cran-2").attrs["edge"]
+    lab = Lab({("routes", "cran-2-upf"): {"routes": ["default via 10.61.6.1 dev eth0"]}})
+    found, result = diagnose(lab, ("probe_failure", "cran-2-gnb-1-ues"), ("upf_route_missing", "cran-2-upf"),
+                             scope=("cran-2",))
+    assert found == ("n6-route-lost", "cran-2-upf") and edge
+    assert [(p.action, p.params["target"]) for p in result.proposals] == [("restore_route", "cran-2-upf")]
+
+
+def test_rules_harness_separates_tunnel_loss_from_radio_loss():
+    class TunnelLost(Lab):
+        def default(self, tool, params):
+            if tool == "ping":
+                return {"reachable": params["to"] != "gateway"}
+            return super().default(tool, params)
+
+    assert diagnose(TunnelLost(), ("probe_failure", "cran-2-gnb-1-ues"))[0] == ("n3-blackhole", "cran-2-gnb-1")
+
+
+def test_rules_harness_passes_conformance():
+    assert run_conformance(RulesHarness())["passed"]
+
+
+def test_gateway_enforces_scope_and_budget():
+    spec = ToolSpec(name="nf_status", description="")
+    gateway = ToolGateway({"nf_status": Provider(spec, lambda params: {"ok": True})})
+    client = GatewayClient(gateway, gateway.issue("i", {"cran-1-upf"}, max_calls=1))
+    assert client.call("nf_status", {"entity_id": "cran-2-upf"}).status == "out_of_scope"
+    assert client.call("nf_status", {"entity_id": "cran-1-upf"}).status == "ok"
+    assert client.call("nf_status", {"entity_id": "cran-1-upf"}).status == "budget_exhausted"

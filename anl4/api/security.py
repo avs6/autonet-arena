@@ -1,74 +1,81 @@
-"""Console host and client scope, plus the same-origin write guard."""
+"""Who is calling, and may they? Every write route depends on `require(role)`.
+
+Identity comes from a bearer token (users.json) or, for the operator console served by this
+process, from a loopback request carrying the console header and a same-origin Origin. The
+console identity is one person ("local-operator"); two-person approval needs a second token.
+"""
+
+from __future__ import annotations
 
 from ipaddress import ip_address, ip_network
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request, WebSocket
 from starlette.responses import PlainTextResponse
 
+RANK = {"viewer": 0, "partner": 1, "operator": 2, "admin": 3}
+LOCAL_OPERATOR = {"name": "local-operator", "role": "admin", "partner_id": None}
 
-class ConsoleNetworkScope:
-    """Apply the same source address policy to HTTP and WebSocket requests."""
+
+class NetworkScope:
+    """Only loopback and the configured LAN may reach the console at all."""
 
     def __init__(self, app, lan_subnet=None):
         self.app = app
-        self.lan_subnet = ip_network(lan_subnet, strict=True) if lan_subnet else None
+        self.lan = ip_network(lan_subnet, strict=True) if lan_subnet else None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] not in {"http", "websocket"}:
-            await self.app(scope, receive, send)
-            return
-        address = scope.get("client")
+            return await self.app(scope, receive, send)
         try:
-            client = ip_address(address[0]) if address else None
+            client = ip_address(scope["client"][0]) if scope.get("client") else None
         except ValueError:
             client = None
-        if client is not None and (client.is_loopback or self.lan_subnet and client in self.lan_subnet):
-            await self.app(scope, receive, send)
-        elif scope["type"] == "websocket":
-            await send({"type": "websocket.close", "code": 1008})
-        else:
-            await PlainTextResponse("Console access is limited to the configured network.", status_code=403)(
-                scope, receive, send)
+        if client is not None and (client.is_loopback or (self.lan and client in self.lan)):
+            return await self.app(scope, receive, send)
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        return await PlainTextResponse("Console access is limited to the configured network.", 403)(
+            scope, receive, send)
 
 
-def local_write(request: Request):
-    origin = request.headers.get("origin")
-    expected = f"{request.url.scheme}://{request.url.netloc}"
-    if request.headers.get("x-anl4-console") != "1" or (origin and origin != expected):
-        raise HTTPException(403, "This action requires the local operator console.")
-
-
-def bearer_user(request: Request):
-    users = getattr(request.app.state, "users", None)
-    header = request.headers.get("authorization", "")
-    if users is None or not header.lower().startswith("bearer "):
-        return None
-    return users.authenticate(header.split(" ", 1)[1].strip())
-
-
-def _local_operator(request: Request) -> bool:
-    if request.headers.get("x-anl4-console") != "1":
+def _loopback(connection) -> bool:
+    try:
+        return bool(connection.client) and ip_address(connection.client.host).is_loopback
+    except ValueError:
         return False
+
+
+def _token_user(connection, token: str | None):
+    if not token:
+        return None
+    return connection.app.state.runtime.users.authenticate(token)
+
+
+def identity(request: Request) -> dict | None:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return _token_user(request, header.split(" ", 1)[1].strip())
     origin = request.headers.get("origin")
-    expected = f"{request.url.scheme}://{request.url.netloc}"
-    return not origin or origin == expected
+    same_origin = not origin or origin == f"{request.url.scheme}://{request.url.netloc}"
+    if request.headers.get("x-anl4-console") == "1" and same_origin and _loopback(request):
+        return dict(LOCAL_OPERATOR)
+    return None
 
 
-def operator_write(request: Request):
-    """A local operator console or an operator/admin bearer token."""
-    if _local_operator(request):
-        return
-    user = bearer_user(request)
-    if user and user.get("role") in {"admin", "operator"}:
-        return
-    raise HTTPException(403, "Operator access required.")
+def require(role: str):
+    def guard(request: Request) -> dict:
+        user = identity(request)
+        if user is None:
+            raise HTTPException(401, "Sign in: send a bearer token, or use the console on this machine.")
+        if RANK.get(user["role"], -1) < RANK[role]:
+            raise HTTPException(403, f"This needs the {role} role.")
+        return user
+    guard.required_role = role  # read by the route walker test
+    return Depends(guard)
 
 
-def admin_write(request: Request):
-    """User administration is local or restricted to the admin role."""
-    if _local_operator(request):
-        return
-    user = bearer_user(request)
-    if user and user.get("role") == "admin":
-        return
-    raise HTTPException(403, "Admin access required.")
+def websocket_user(socket: WebSocket) -> dict | None:
+    token = socket.query_params.get("token")
+    if token:
+        return _token_user(socket, token)
+    return dict(LOCAL_OPERATOR) if _loopback(socket) else None

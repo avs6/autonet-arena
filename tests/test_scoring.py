@@ -1,0 +1,39 @@
+from anl4.scoring.score import rca_score, score_run
+from anl4.topology.generator import expand, load_spec
+
+TOPOLOGY = expand(load_spec("laptop-3cran"))
+
+
+def at(seconds):
+    return f"2026-01-01T00:{seconds // 60:02d}:{seconds % 60:02d}+00:00"
+
+
+def run(*injections):
+    return {"id": "run", "kind": "scenario", "started_at": at(0), "ended_at": at(600),
+            "injections": [{"id": f"inj{n}", "fault": fault, "target": target, "injected_at": at(t), "error": None}
+                           for n, (fault, target, t) in enumerate(injections)]}
+
+
+def incident(id, scope, opened, finding=None, resolved=None):
+    return {"id": id, "scope": scope, "opened_at": at(opened), "diagnosed_at": at(opened + 8) if finding else None,
+            "resolved_at": at(resolved) if resolved else None, "finding": finding,
+            "symptoms": [{"first_seen": at(opened)}]}
+
+
+def test_a_correct_diagnosis_and_action_score_fully_with_timings():
+    report = score_run(run(("gnb-down", "cran-1-gnb-1", 10)),
+                       [incident("i1", "cran-1-gnb-1", 17, {"fault_class": "gnb-down", "root_entity": "cran-1-gnb-1"}, 40)],
+                       [{"incident_id": "i1", "action": "restart_gnb", "target": "cran-1-gnb-1",
+                         "executed_at": at(26), "state": "verified"}], [], TOPOLOGY)
+    row = report["injections"][0]
+    assert (row["detect_s"], row["diagnose_s"], row["rca"], row["action_correct"], row["mttr_s"]) == (7, 8, 1.0, True, 30)
+
+
+def test_unrelated_incidents_are_false_positives_and_undetected_faults_are_missed():
+    report = score_run(run(("n6-route-lost", "cran-3-upf", 10)), [incident("i1", "cran-1-gnb-1", 15)], [], [], TOPOLOGY)
+    assert report["summary"]["missed"] == 1 and report["summary"]["false_positives"] == 1
+
+
+def test_rca_gives_half_credit_for_right_entity_wrong_class():
+    assert rca_score({"fault_class": "n3-latency", "root_entity": "cran-1-gnb-1"}, "n3-blackhole", "cran-1-gnb-1") == 0.5
+    assert rca_score(None, "gnb-down", "cran-1-gnb-1") == 0.0

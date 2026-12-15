@@ -1,3 +1,5 @@
+> **Superseded by [plan-v4.md](plan-v4.md).** Kept for history only.
+
 # AutoNet Arena (ANL4 v2) · Scaled real 5G lab with pluggable agents and TM Forum autonomy levels
 
 Status: draft plan · 2026-12-09 · `plan.md` (v1) stays the reference for the original single-site lab

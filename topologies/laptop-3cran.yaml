@@ -1,0 +1,7 @@
+# Default demo lab: three C-RANs, five gNodeBs, 32 UEs.
+name: laptop-3cran
+city: dallas
+crans:
+  - {id: cran-1, gnbs: 2, ues_per_gnb: 8}
+  - {id: cran-2, gnbs: 1, ues_per_gnb: 8}
+  - {id: cran-3, gnbs: 2, ues_per_gnb: 4}

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "anl4-console",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "anl4", "serve", "--port", "8184"],
+      "port": 8184
+    }
+  ]
+}

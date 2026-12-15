@@ -1,248 +1,86 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api } from "./api";
-import { getToken, setToken } from "./auth";
-import { MapView } from "./components/MapView";
-import { TopologyView } from "./components/TopologyView";
-import { ServicesView } from "./components/ServicesView";
-import { IncidentsView } from "./components/IncidentsView";
-import { DeploymentsView } from "./components/DeploymentsView";
-import { HarnessesView } from "./components/HarnessesView";
-import { InventoryView } from "./components/InventoryView";
-import { FaultDrawer } from "./components/FaultDrawer";
-import type {
-  AssuranceState, Fault, FaultTarget, Harness, MapData, ManagedStatus,
-} from "./types";
+import { useEffect, useState } from "react";
+import { api, useLive, useToasts } from "./store";
+import Network from "./views/Network";
+import Incidents from "./views/Incidents";
+import Lab from "./views/Lab";
+import Agents from "./views/Agents";
+import Build from "./views/Build";
+import Settings from "./views/Settings";
+import { ShowWall, Director } from "./views/Show";
 
-const TABS = [
-  ["topology", "Topology"],
-  ["services", "Services"],
-  ["map", "US map"],
-  ["incidents", "Incidents"],
-  ["deployments", "Deployments"],
-  ["harnesses", "Harnesses"],
-  ["inventory", "Inventory"],
-  ["configuration", "Configuration"],
-] as const;
-type Tab = (typeof TABS)[number][0];
-type User = { name: string; role: string; partner_id?: string | null };
+const ROUTES = [
+  { path: "network", label: "Network" },
+  { path: "incidents", label: "Incidents" },
+  { path: "lab", label: "Lab" },
+  { path: "agents", label: "Agents" },
+  { path: "build", label: "Build" },
+  { path: "director", label: "Show" },
+  { path: "settings", label: "Settings" },
+];
+
+function useRoute(): [string, string | undefined] {
+  const read = () => location.hash.replace(/^#\/?/, "").split("/");
+  const [parts, setParts] = useState(read());
+  useEffect(() => {
+    const update = () => setParts(read());
+    addEventListener("hashchange", update);
+    return () => removeEventListener("hashchange", update);
+  }, []);
+  return [parts[0] || "network", parts[1]];
+}
+
+function useTick(ms = 1000) {
+  const [, setTick] = useState(0);
+  useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), ms); return () => clearInterval(id); }, [ms]);
+}
+
+function Masthead({ route }: { route: string }) {
+  const { connected, user, data } = useLive();
+  const open = data?.incidents.filter((incident) => incident.status === "open").length ?? 0;
+  const policy = data?.policy;
+  const live = connected && !data?.collector_error;
+  return (
+    <header className="masthead">
+      <a className="brand" href="#/network"><span>A</span>AutoNet Arena</a>
+      <nav className="tabs">
+        {ROUTES.map((item) => (
+          <a key={item.path} href={`#/${item.path}`} className={route === item.path ? "on" : ""}>
+            {item.label}{item.path === "incidents" && open ? <em>{open}</em> : null}
+          </a>
+        ))}
+      </nav>
+      <div className="mast-actions">
+        <span className="indicator" data-state={live ? "healthy" : "fault"} title={data?.collector_error ?? ""}>
+          {connected ? (live ? "Telemetry live" : "Telemetry error") : "Reconnecting"}</span>
+        {data?.lab.active_faults ? <span className="indicator" data-state="working">Lab faults active</span> : null}
+        <span className={`level-badge l${policy?.level}`}>L{policy?.level}{policy?.two_person ? " · 2-person" : ""}</span>
+        <button className={`quiet kill ${policy?.kill_switch ? "on" : ""}`}
+                onClick={() => api("/api/policy", { method: "POST", json: { kill_switch: !policy?.kill_switch } })}
+                title="Stops every automatic action; proposals then wait for a person.">
+          {policy?.kill_switch ? "Automation stopped" : "Kill switch"}
+        </button>
+        <a className="quiet" href="#/show" target="_blank" rel="noreferrer">Show wall</a>
+        <span className="who">{user ? user.name : "signed out"}</span>
+      </div>
+    </header>
+  );
+}
+
+function Toasts() {
+  const toasts = useToasts();
+  return <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.error ? "error" : ""}`}>{t.text}</div>)}</div>;
+}
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("topology");
-  const [mapData, setMapData] = useState<MapData | null>(null);
-  const [assurance, setAssurance] = useState<AssuranceState | null>(null);
-  const [managed, setManaged] = useState<ManagedStatus | null>(null);
-  const [harnesses, setHarnesses] = useState<Harness[]>([]);
-  const [faults, setFaults] = useState<Fault[]>([]);
-  const [live, setLive] = useState<any>(null);
-  const [notice, setNotice] = useState("");
-  const [user, setUser] = useState<User | null>(null);
-  const [signIn, setSignIn] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [drawer, setDrawer] = useState(false);
-  const [drawerTarget, setDrawerTarget] = useState<string | null>(null);
-
-  function openFaultDrawer(target?: string) {
-    setDrawerTarget(target ?? null);
-    setDrawer(true);
-  }
-
-  const loadMap = useCallback(async () => {
-    try {
-      setMapData(await api<MapData>("/api/map"));
-    } catch (error) {
-      setNotice(String(error));
-    }
-  }, []);
-  const loadAssurance = useCallback(async () => {
-    try {
-      setAssurance(await api<AssuranceState>("/api/assurance/state"));
-    } catch (error) {
-      setNotice(String(error));
-    }
-  }, []);
-  const loadManaged = useCallback(async () => {
-    try {
-      setManaged(await api<ManagedStatus>("/api/managed/status"));
-    } catch {
-      setManaged({ available: false });
-    }
-  }, []);
-  const loadHarnesses = useCallback(async () => {
-    try {
-      setHarnesses(await api<Harness[]>("/api/harnesses"));
-    } catch (error) {
-      setNotice(String(error));
-    }
-  }, []);
-
-  useEffect(() => {
-    api<Fault[]>("/api/assurance/faults").then(setFaults).catch(() => setFaults([]));
-  }, []);
-
-  const names = useMemo(() => Object.fromEntries(
-    (mapData?.entities ?? []).map(entity => [entity.id, entity.name]),
-  ), [mapData]);
-
-  const refreshAll = useCallback(async () => {
-    await Promise.all([loadAssurance(), loadMap(), loadManaged()]);
-  }, [loadAssurance, loadMap, loadManaged]);
-
-  const faultTargets = useMemo<FaultTarget[]>(() => {
-    const entities = (mapData?.entities ?? [])
-      .filter(entity => entity.kind === "gnb" || entity.kind === "cran_site")
-      .map(entity => ({
-        id: entity.id,
-        name: entity.name,
-        kind: entity.kind === "gnb" ? "cell" : "site",
-      }));
-    return [...entities, { id: "managed-region", name: "Whole managed region", kind: "region" }];
-  }, [mapData]);
-
-  useEffect(() => {
-    loadMap();
-    loadAssurance();
-    loadManaged();
-    loadHarnesses();
-    if (getToken()) {
-      api<User>("/api/auth/whoami").then(setUser).catch(() => {
-        setToken("");
-        setUser(null);
-      });
-    }
-    const mapTimer = setInterval(() => {
-      loadMap();
-      loadManaged();
-    }, 4000);
-    const assuranceTimer = setInterval(loadAssurance, 5000);
-    return () => {
-      clearInterval(mapTimer);
-      clearInterval(assuranceTimer);
-    };
-  }, [loadMap, loadAssurance, loadManaged, loadHarnesses]);
-
-  useEffect(() => {
-    const protocol = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${protocol}://${location.host}/ws/live`);
-    socket.onmessage = event => {
-      try {
-        const message = JSON.parse(event.data);
-        setLive((previous: any) => message.summary
-          ? message
-          : previous ? { ...previous, ...message, summary: previous.summary } : message);
-      } catch {
-        /* ignore malformed frames */
-      }
-    };
-    socket.onerror = () => setLive(null);
-    return () => socket.close();
-  }, []);
-
-  const addGnb = useCallback(async (body: { action: string; gnb: string; cran: string; ues: number }) => {
-    const order = await api<{ id: string; state: string }>("/api/managed/orders", {
-      method: "POST", body, console: true,
-    });
-    setNotice(`TMF652 order ${order.id}: ${order.state}`);
-    for (const delay of [3000, 10000, 20000]) {
-      setTimeout(() => {
-        loadMap();
-        loadManaged();
-      }, delay);
-    }
-    return `${order.id} · ${order.state}`;
-  }, [loadMap, loadManaged]);
-
-  async function submitSignIn(event: FormEvent) {
-    event.preventDefault();
-    const token = draft.trim();
-    if (!token) return;
-    setToken(token);
-    try {
-      const me = await api<User>("/api/auth/whoami");
-      setUser(me);
-      setSignIn(false);
-      setDraft("");
-      setNotice(`Signed in as ${me.name} (${me.role})`);
-    } catch (error) {
-      setToken("");
-      setUser(null);
-      setNotice(String(error));
-    }
-  }
-
-  function signOut() {
-    setToken("");
-    setUser(null);
-    setNotice("Signed out; using the local console operator.");
-  }
-
-  const canWrite = !user || user.role === "operator" || user.role === "admin";
-  const openIncidents = assurance?.incidents.filter(incident => incident.status === "open").length ?? 0;
-  const probes = managed?.summary?.ues ? managed.summary : live?.summary;
-
+  const [route, param] = useRoute();
+  useTick();
+  if (route === "show") return <ShowWall />;
+  const View = { network: Network, incidents: Incidents, lab: Lab, agents: Agents, build: Build, settings: Settings, director: Director }[route] ?? Network;
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand"><span className="brand-mark">A</span> AutoNet Arena</div>
-        <nav className="tabs" aria-label="Console areas">
-          {TABS.map(([key, label]) => (
-            <button key={key} type="button"
-              className={tab === key ? "tab active" : "tab"}
-              onClick={() => setTab(key)}>
-              {label}{key === "incidents" && openIncidents ? ` (${openIncidents})` : ""}
-            </button>
-          ))}
-        </nav>
-        <div className="top-actions">
-          <span className="chip">
-            {probes ? `${probes.probes_ok}/${probes.ues} probes` : "connecting"}
-          </span>
-          <span className="chip">{user ? `${user.name} · ${user.role}` : "local operator"}</span>
-          {canWrite && (
-            <button type="button" className="button primary" onClick={() => openFaultDrawer()}>
-              Inject fault{assurance?.injections?.length ? ` (${assurance.injections.length})` : ""}
-            </button>
-          )}
-          {user ? (
-            <button type="button" className="button secondary" onClick={signOut}>Sign out</button>
-          ) : (
-            <button type="button" className="button secondary" onClick={() => setSignIn(value => !value)}>
-              Sign in
-            </button>
-          )}
-          <a href="/partner.html">Partner portal</a>
-        </div>
-        {signIn && !user && (
-          <form className="signin" onSubmit={submitSignIn}>
-            <input type="password" value={draft} onChange={event => setDraft(event.target.value)}
-              placeholder="Bearer token" autoComplete="off" />
-            <button type="submit" className="button primary">Use token</button>
-          </form>
-        )}
-      </header>
-      <main className="content">
-        {tab === "topology" && <TopologyView data={mapData} assurance={assurance} onFault={openFaultDrawer} />}
-        {tab === "services" && <ServicesView data={mapData} onFault={openFaultDrawer} />}
-        {tab === "map" && <MapView data={mapData} onAdd={addGnb} canWrite={canWrite} onFault={openFaultDrawer} />}
-        {tab === "incidents" && (
-          <IncidentsView state={assurance} refresh={loadAssurance} notify={setNotice} canWrite={canWrite}
-            userName={user?.name ?? null} names={names} />
-        )}
-        {tab === "deployments" && (
-          <DeploymentsView managed={managed} refresh={loadManaged} notify={setNotice} canWrite={canWrite} />
-        )}
-        {tab === "harnesses" && (
-          <HarnessesView harnesses={harnesses} incidents={assurance?.incidents ?? []}
-            notify={setNotice} canWrite={canWrite} names={names} />
-        )}
-        {tab === "inventory" && <InventoryView data={mapData} />}
-        {tab === "configuration" && (
-          <iframe className="config-frame" src="/config.html?embed=1" title="Configuration" />
-        )}
-        {notice && <p className="notice">{notice}</p>}
-      </main>
-      <FaultDrawer open={drawer} onClose={() => setDrawer(false)} state={assurance}
-        faults={faults} targets={faultTargets} names={names} canWrite={canWrite}
-        notify={setNotice} refresh={refreshAll} presetTarget={drawerTarget} />
-    </div>
+    <>
+      <Masthead route={route} />
+      <main className={`page page-${route}`}><View param={param} /></main>
+      <Toasts />
+    </>
   );
 }

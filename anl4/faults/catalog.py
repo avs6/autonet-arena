@@ -1,47 +1,90 @@
-"""The current real lab fault fixtures and their operator descriptions."""
+"""The fault catalog: each fault has a distinct, observable signature.
 
-CATALOG = {
-    "n6-outage": {
-        "name": "N6 route outage",
-        "description": "Remove the UPF route to the edge app while the subscriber stays registered with an active PDU session.",
-    },
-    "dnn-mismatch": {
-        "name": "DNN mismatch",
-        "description": "Give UE-02 an unprovisioned DNN. Registration succeeds, but only that subscriber loses its PDU session.",
-    },
-    "edge-app-down": {
-        "name": "Edge application outage",
-        "description": "Stop the edge HTTP service. All PDU sessions stay active and the UPF retains its N6 route.",
-    },
-    "gnb-down": {
-        "name": "gNodeB outage",
-        "description": "Stop the shared gNodeB. The three subscribers lose their access path while the edge app stays healthy.",
-    },
-}
-FAULTS = tuple(CATALOG)
+`expected_detectors` is what telemetry should raise; `evidence` names the tool output that
+tells the fault apart from its near neighbours; `accepted_actions` are the remediations that
+count as correct when scoring. This file is content, and is the specification the
+mechanisms, detectors and rules harness are checked against.
+"""
 
-# Kept separate from the four legacy Compose controls.
-MANAGED_CATALOG = {
-    "fiber-cut": ("C-RAN fronthaul cut", "site"),
-    "upf-down": ("UPF stopped", "site"),
-    "gnb-down": ("gNodeB stopped", "cell"),
-    "edge-down": ("Edge app stopped", "site"),
-    "n3-blackhole": ("N3 link isolated", "cell"),
-    "n6-route-lost": ("UPF edge route withdrawn", "site"),
-    "return-route-lost": ("Router UE return route withdrawn", "site"),
-    "n2-sctp-loss": ("N2 SCTP blocked", "cell"),
-    "n4-pfcp-loss": ("N4 PFCP blocked", "site"),
-    "n3-mtu-mismatch": ("N3 path MTU mismatch", "cell"),
-    "nrf-down": ("NRF unavailable", "cell"),
-    "udr-down": ("UDR unavailable", "cell"),
-    "ausf-down": ("AUSF unavailable", "cell"),
-    "pcf-down": ("PCF unavailable", "cell"),
-    "subscriber-deprovisioned": ("Lab subscribers removed", "cell"),
-    "wrong-subscriber-key": ("Lab subscriber authentication key mismatch", "cell"),
-    "tac-not-served": ("gNodeB advertises an unsupported TAC", "cell"),
-    "upf-cpu-starved": ("UPF CPU throttled", "site"),
-    "ue-pool-exhausted": ("UE address pool at capacity", "site"),
-    "n3-reorder-duplicate": ("N3 packet duplication", "cell"),
-    "n3-reorder": ("N3 packet reordering", "cell"),
-    "registration-storm": ("Concurrent UE registrations", "region"),
-}
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class FaultSpec:
+    id: str
+    name: str
+    layer: str  # ran | transport | core | subscriber
+    target_kind: str  # gnb | cran | upf | edge | amf | ue_block
+    description: str
+    expected_detectors: tuple[str, ...]
+    accepted_actions: tuple[str, ...]
+    evidence: str
+    tags: tuple[str, ...] = field(default_factory=tuple)
+
+
+CATALOG: dict[str, FaultSpec] = {spec.id: spec for spec in [
+    FaultSpec("gnb-down", "gNodeB powered off", "ran", "gnb",
+              "The gNodeB container stops. Its UEs lose radio and the AMF loses the NG association.",
+              ("gnb_not_running", "probe_failure"), ("restart_gnb",),
+              "gnb_state: container not running"),
+    FaultSpec("n2-sctp-loss", "N2 SCTP blocked", "transport", "gnb",
+              "SCTP to the AMF is dropped on the gNodeB's N2 path. The gNodeB runs but cannot "
+              "set up NG, so its UEs cannot attach.",
+              ("gnb_ng_down", "probe_failure"), ("clear_link_impairment",),
+              "gnb_state: running with is-ngap-up false; ping gNodeB->AMF succeeds"),
+    FaultSpec("n3-blackhole", "N3 user plane blackholed", "transport", "gnb",
+              "GTP-U from the gNodeB to the UPF is dropped. Registration and PDU sessions stay up "
+              "but no user traffic passes.",
+              ("probe_failure",), ("clear_link_impairment",),
+              "ue_state: PDU sessions up; probes time out; ping gNodeB->UPF N3 fails"),
+    FaultSpec("fiber-cut", "C-RAN fronthaul cut", "transport", "cran",
+              "Every gNodeB in the C-RAN loses its fronthaul, so all UEs in the C-RAN lose radio.",
+              ("probe_failure",), ("clear_link_impairment",),
+              "gnb_state: all gNodeBs running with NG up; ping UE->gNodeB fails across the C-RAN"),
+    FaultSpec("upf-down", "UPF stopped", "core", "upf",
+              "The C-RAN's UPF stops; all user traffic in the C-RAN stops.",
+              ("nf_down", "probe_failure"), ("restart_nf",),
+              "nf_status: UPF not running"),
+    FaultSpec("n4-pfcp-loss", "N4 PFCP blocked", "transport", "upf",
+              "PFCP between SMF and UPF is dropped. Established traffic may continue briefly; "
+              "new sessions fail and the association is lost.",
+              ("pfcp_peer_lost",), ("clear_link_impairment",),
+              "pfcp_sessions: peers 0 while the UPF runs"),
+    FaultSpec("n6-route-lost", "UPF route to the edge withdrawn", "core", "upf",
+              "The UPF loses its route to the edge network. Sessions are up; traffic times out.",
+              ("upf_route_missing", "probe_failure"), ("restore_route",),
+              "routes(upf): no route to the edge subnet"),
+    FaultSpec("edge-down", "Edge application stopped", "core", "edge",
+              "The edge application stops. The network is healthy but the service is not.",
+              ("nf_down", "probe_failure"), ("restart_nf",),
+              "nf_status: edge not running; probes fail with connection refused or unreachable"),
+    FaultSpec("n3-latency", "N3 latency degradation", "transport", "gnb",
+              "250 ms of delay on the gNodeB's N3 path. Probes still succeed, slowly.",
+              ("probe_latency_slo",), ("clear_link_impairment",),
+              "probe_status: healthy with latency above the SLO on one gNodeB only"),
+    FaultSpec("amf-down", "AMF stopped", "core", "amf",
+              "The AMF stops. Established user plane keeps working; gNodeBs only notice when SCTP "
+              "times out, and no UE can register or re-attach.",
+              ("nf_down",), ("restart_nf",),
+              "nf_status: AMF not running while probes stay healthy"),
+    FaultSpec("subscriber-deprovisioned", "Subscribers deprovisioned", "subscriber", "ue_block",
+              "The UE block's subscriber records are deleted and the UEs re-register.",
+              ("registration_failure",), ("reprovision_subscriber",),
+              "UE log: Initial Registration failed [PLMN_NOT_ALLOWED]; AMF log: Registration reject [11]",
+              ("near-twin",)),
+    FaultSpec("wrong-subscriber-key", "Subscriber key mismatch", "subscriber", "ue_block",
+              "The UE block's authentication key is changed in the database and the UEs re-register.",
+              ("registration_failure",), ("reprovision_subscriber",),
+              "UE log: Initial Registration failed [UNSPECIFIED_PROTOCOL_ERROR]; UDM log: Re-synch MAC failed",
+              ("near-twin",)),
+]}
+
+LAYERS = ("ran", "transport", "core", "subscriber")
+FAULT_CLASSES = tuple(CATALOG)
+
+
+def public_catalog() -> list[dict]:
+    return [{"id": spec.id, "name": spec.name, "layer": spec.layer, "target_kind": spec.target_kind,
+             "description": spec.description, "expected_detectors": list(spec.expected_detectors),
+             "accepted_actions": list(spec.accepted_actions), "evidence": spec.evidence}
+            for spec in CATALOG.values()]

@@ -1,0 +1,5 @@
+# Smallest useful lab: one C-RAN, two gNodeBs.
+name: laptop-1cran
+city: dallas
+crans:
+  - {id: cran-1, gnbs: 2, ues_per_gnb: 4}

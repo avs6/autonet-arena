@@ -1,3 +1,5 @@
+> **Superseded by [plan-v4.md](plan-v4.md).** Kept for history only.
+
 # Review log
 
 Running review log, newest first. Entries are read-only unless they say otherwise: no tests are run and no lab resources are changed while reviewing. Reviewed against `plan-v2.md`.

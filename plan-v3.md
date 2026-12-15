@@ -1,3 +1,5 @@
+> **Superseded by [plan-v4.md](plan-v4.md).** Kept for history only.
+
 # AutoNet Arena — Consolidated Plan, Status and Review
 
 **Status:** working document · 2026-12-11

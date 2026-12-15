@@ -1,319 +1,182 @@
-"""Use the same lab profile bundle and preview as the operator console."""
+"""Command line: python -m anl4 <command>.
+
+    serve [--port 8184] [--host 127.0.0.1]   run the console (API, live socket, UI)
+    up <spec>                                deploy or reconcile a topology (e.g. laptop-3cran)
+    plan <spec>                              show what `up` would change
+    down                                     remove every lab container and network
+    status                                   per-entity status from one telemetry sample
+    topology <spec>                          print the expanded topology tree
+    acceptance [--quick] [--harness rules]   inject every fault, score, write reports/
+"""
+
+from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
+import sys
+import time
+from datetime import datetime
 
-import yaml
-
-from anl4.domain.addressing import allocate, validate_plan
-from anl4.domain.lab_profiles import LabProfile, load_profile
-from anl4.domain.models import InventoryDocument, Subscriber
-from anl4.domain.profile import load_profile as load_deployment_profile
-from anl4.domain.scenario import dump_inventory, generate, load_scenario
-from anl4.network.changes import add_gnb, append_ues, remove_gnb
-from anl4.orchestrator.design import design_from_inventory
-from anl4.orchestrator.managed_core import ManagedCore
-from anl4.orchestrator.placement import place
-from anl4.orchestrator.render import remove_js
+from anl4.config import CONFIG, ROOT
 
 
-ROOT = Path(__file__).resolve().parents[1]
-DESIGNS = ROOT / ".anl4-runtime" / "deployments"
+def _event(message: str, started=[time.monotonic()]):
+    print(f"{time.monotonic() - started[0]:6.1f}  {message}", flush=True)
 
 
-def _save_deployment(stack, document, design):
-    DESIGNS.mkdir(parents=True, exist_ok=True)
-    (DESIGNS / f"{stack}.json").write_text(
-        json.dumps(design.model_dump(mode="json"), indent=2), encoding="utf-8")
-    (DESIGNS / f"{stack}.inventory.yaml").write_text(dump_inventory(document), encoding="utf-8")
+def cmd_up(args):
+    from anl4.lab.deployer import Lab
+    from anl4.topology.generator import expand, load_spec
+    from anl4.topology.store import TopologyStore
+    store = TopologyStore()
+    topology = store.save(expand(load_spec(args.spec)))
+    with Lab() as lab:
+        lab.apply(topology, on_event=_event)
+    store.set_current(topology)
+    print(f"Topology revision {topology.rev} is live.")
 
 
-def _load_deployment(stack, deployment):
-    path = DESIGNS / f"{stack}.inventory.yaml"
-    if not path.exists():
-        raise FileNotFoundError(f"No saved inventory for {stack}; run `anl4 up` first")
-    document = InventoryDocument.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    document.address_plan = allocate(document, document.address_plan,
-                                     pools=deployment.pools.pool_map())
-    validate_plan(document.address_plan)
-    return document
+def cmd_plan(args):
+    from anl4.lab.deployer import Lab
+    from anl4.topology.generator import expand, load_spec
+    with Lab() as lab:
+        print(json.dumps(lab.plan(expand(load_spec(args.spec))), indent=1))
 
 
-def _remove_containers(core, keys):
-    for container in core.client.containers.list(
-            all=True, filters={"label": f"anl4.stack={core.stack}"}):
-        if container.labels.get("anl4.entity") in keys:
-            container.remove(force=True)
+def cmd_down(args):
+    from anl4.lab.deployer import Lab
+    from anl4.topology.store import TopologyStore
+    with Lab() as lab:
+        lab.down(_event)
+    TopologyStore().set_current(None)
 
 
-def request(base, path, method="GET", body=None, revision=None):
-    headers = {"X-ANL4-Console": "1", "Content-Type": "application/json"}
-    if revision is not None:
-        headers["If-Match"] = f'"{revision}"'
-    data = None if body is None else json.dumps(body).encode()
-    with urlopen(Request(f"{base}{path}", data=data, method=method, headers=headers), timeout=30) as response:
-        return json.load(response)
-
-
-def _scenario(name, ues):
-    scenario = load_scenario(name)
-    if ues is not None:
-        if not 6 <= ues <= 10:
-            raise ValueError("--ues must be between 6 and 10 for dev-managed")
-        scenario = scenario.model_copy(
-            update={"ues": scenario.ues.model_copy(update={"count": ues})})
-    return scenario
-
-
-def plan_command(args):
-    """Generate an inventory, place it on a deployment profile, print the plan."""
-    try:
-        document = generate(_scenario(args.scenario, getattr(args, "ues", None)))
-        placed, report = place(document, load_deployment_profile(args.profile))
-    except (ValueError, FileNotFoundError) as error:
-        print(f"Plan failed: {error}")
-        return 1
-    if args.json:
-        print(json.dumps(report, indent=2))
-        return 0
-    print(f"Scenario {args.scenario} on profile {report['profile']}: "
-          f"{len(placed.entities)} entities, {len(report['placements'])} placed")
-    print("Pods:")
-    for pod, host in report["pods"].items():
-        print(f"  {pod:24} -> {host}")
-    print("Hosts:")
-    for host, use in report["hosts"].items():
-        print(f"  {host:12} {use['cpu']:6.1f}/{use['cpu_budget']} CPU   "
-              f"{use['memory_mb']:6}/{use['memory_budget_mb']} MB")
-    return 0
-
-
-def inventory_up(args):
-    """Generate, place, derive the managed design and deploy it."""
-    try:
-        deployment = load_deployment_profile(args.profile or "laptop")
-        if len(deployment.hosts) > 1 or deployment.network.multi_host_driver != "none":
-            print("This build deploys one Docker Engine. Multi-host profiles need the "
-                  "driver-based reconciler; use the laptop profile for now.")
-            return 2
-        document = generate(_scenario(args.scenario, args.ues), pools=deployment.pools.pool_map())
-        placed, report = place(document, deployment)
-        design = design_from_inventory(placed)
-    except (ValueError, FileNotFoundError) as error:
-        print(f"Deployment plan failed: {error}")
-        return 1
-    print(f"Scenario {args.scenario} on profile {deployment.name}: "
-          f"{len(placed.entities)} entities, {len(report['placements'])} placed")
-    for site in design.sites:
-        print(f"  {site.id:16} {site.fronthaul}  {site.n3}  {site.n6}  {site.edge}  "
-              f"cells={len(site.cells)} ues={sum(cell.ues for cell in site.cells)}")
-    for host, use in report["hosts"].items():
-        print(f"  host {host:12} {use['cpu']:6.1f}/{use['cpu_budget']} CPU   "
-              f"{use['memory_mb']:6}/{use['memory_budget_mb']} MB")
-    if args.plan_only:
-        return 0
-    if not args.yes and input("Deploy this design? [y/N] ").strip().lower() != "y":
-        return 0
-    core = ManagedCore(design, stack=args.stack)
-    try:
-        baseline = core.deploy()
-    except Exception as error:
-        print(f"Deployment failed: {type(error).__name__}: {error}")
-        return 1
-    finally:
-        core.close()
-    _save_deployment(args.stack, placed, design)
-    print(json.dumps(baseline, indent=2))
-    return 0 if baseline["healthy"] == baseline["total"] else 1
-
-
-def change_command(args, edit, remove_keys=()):
-    """Apply a pure inventory edit, then reconcile the managed stack."""
-    try:
-        deployment = load_deployment_profile(args.profile)
-        document = _load_deployment(args.stack, deployment)
-        before = {entity.imsi for entity in document.entities if isinstance(entity, Subscriber)}
-        updated = edit(document, deployment.pools.pool_map())
-        after = {entity.imsi for entity in updated.entities if isinstance(entity, Subscriber)}
-        removed_imsis = sorted(before - after)
-        placed, _ = place(updated, deployment)
-        design = design_from_inventory(placed)
-    except (ValueError, FileNotFoundError) as error:
-        print(f"Change failed: {error}")
-        return 1
-    core = ManagedCore(design, stack=args.stack)
-    try:
-        if remove_keys:
-            _remove_containers(core, set(remove_keys))
-        if removed_imsis:
-            core.mongosh(remove_js(removed_imsis))
-        baseline = core.deploy()
-    except Exception as error:
-        print(f"Change failed while reconciling: {type(error).__name__}: {error}")
-        return 1
-    finally:
-        core.close()
-    _save_deployment(args.stack, placed, design)
-    print(json.dumps(baseline, indent=2))
-    return 0 if baseline["healthy"] == baseline["total"] else 1
-
-
-def check_command(args):
-    """Check each profile host's Docker endpoint and budget."""
-    from anl4.orchestrator.drivers import DockerHostDriver
-
-    deployment = load_deployment_profile(args.profile)
-    failures = 0
-    for host in deployment.hosts:
-        try:
-            driver = DockerHostDriver(host.name, host.docker)
-            info = driver.client.info()
-            driver.close()
-        except Exception as error:
-            print(f"{host.name:12} FAIL  docker endpoint: {type(error).__name__}: {error}")
-            failures += 1
+def cmd_status(args):
+    from anl4.lab.deployer import Lab
+    from anl4.telemetry.collector import Collector
+    from anl4.topology.store import TopologyStore
+    topology = TopologyStore().current()
+    if topology is None:
+        sys.exit("No topology is deployed. Run: python -m anl4 up laptop-3cran")
+    with Lab() as lab:
+        sample = Collector().collect(lab, topology)
+    for entity in topology.entities:
+        signal = sample.get(entity.id)
+        if signal is None:
             continue
-        cpus = info.get("NCPU", 0)
-        memory = info.get("MemTotal", 0) / (1024 ** 3)
-        ok = cpus >= host.cpu and memory >= host.memory_gb
-        print(f"{host.name:12} {'OK' if ok else 'FAIL'}  Docker {info.get('ServerVersion')}  "
-              f"{cpus} CPU / {memory:.1f} GB  (budget {host.cpu} CPU / {host.memory_gb} GB)")
-        failures += 0 if ok else 1
-    return 0 if failures == 0 else 1
+        extra = (f"  {signal.get('healthy')}/{signal.get('expected')} healthy, {signal.get('latency_ms')} ms"
+                 if entity.kind == "ue_block" else "")
+        print(f"{'  ' * len(topology.ancestors(entity.id))}{entity.name:<34} {signal.get('status', '?'):<9}{extra}")
 
 
-def down_command(args):
-    import docker
+def cmd_topology(args):
+    from anl4.topology.generator import expand, load_spec
+    topology = expand(load_spec(args.spec))
 
-    client = docker.from_env(timeout=30)
+    def walk(entity_id, depth):
+        entity = topology.get(entity_id)
+        print(f"{'  ' * depth}{entity.id:<26} {entity.kind:<9} {entity.name}")
+        for child in topology.children(entity_id):
+            if child.kind != "link":
+                walk(child.id, depth + 1)
+    walk("region", 0)
+    print(f"\n{len(topology.of_kind('gnb'))} gNodeBs, "
+          f"{sum(b.attrs['count'] for b in topology.of_kind('ue_block'))} UEs, {len(topology.of_kind('link'))} links")
+
+
+QUICK = ("gnb-down", "n6-route-lost", "subscriber-deprovisioned")
+
+
+def cmd_acceptance(args):
+    """Each fault in turn on the live lab: telemetry must open an incident, the harness must
+    diagnose it, the proposed action (approved here) must verify. Then score and report."""
+    import httpx
+    from anl4.faults.catalog import CATALOG
+    from anl4.faults.mechanisms import valid_targets
+    from anl4.runtime import Runtime
+    from anl4.scoring.score import markdown
+
     try:
-        containers = client.containers.list(all=True, filters={"label": f"anl4.stack={args.stack}"})
-        for container in containers:
-            container.remove(force=True)
-        networks = client.networks.list(filters={"label": f"anl4.stack={args.stack}"})
-        for network in networks:
-            network.remove()
-    finally:
-        client.close()
-    (DESIGNS / f"{args.stack}.json").unlink(missing_ok=True)
-    (DESIGNS / f"{args.stack}.inventory.yaml").unlink(missing_ok=True)
-    print(f"Removed {len(containers)} containers and {len(networks)} networks from {args.stack}")
-    return 0
-
-
-def status_command(args):
-    path = DESIGNS / f"{args.stack}.json"
-    if not path.exists():
-        print(f"No saved design for {args.stack}; run `anl4 up --scenario ... --profile ...` first")
-        return 1
-    core = ManagedCore(json.loads(path.read_text(encoding="utf-8")), stack=args.stack)
-    try:
-        sample = core.sample()
-    finally:
-        core.close()
-    print(json.dumps(sample, indent=2))
-    return 0 if sample["healthy"] == sample["total"] else 1
-
-
-def main():
-    parser = argparse.ArgumentParser(prog="anl4")
-    commands = parser.add_subparsers(dest="command", required=True)
-    plan = commands.add_parser("plan", help="Generate, place and print a deployment plan")
-    plan.add_argument("--scenario", default="dev-managed")
-    plan.add_argument("--profile", default="laptop")
-    plan.add_argument("--ues", type=int, help="Override the managed scenario UE count (6-10)")
-    plan.add_argument("--json", action="store_true", help="Print the placement report as JSON")
-    up = commands.add_parser("up", help="Deploy a scenario on a deployment profile, or preview a console lab profile")
-    up.add_argument("--lab-profile", type=Path)
-    up.add_argument("--scenario")
-    up.add_argument("--profile", default="laptop")
-    up.add_argument("--stack", default="anl4-inventory")
-    up.add_argument("--ues", type=int, help="Override the managed scenario UE count (6-10)")
-    up.add_argument("--url", default="http://127.0.0.1:8184")
-    up.add_argument("--yes", action="store_true", help="Apply after printing the preview")
-    up.add_argument("--plan-only", action="store_true")
-    check = commands.add_parser("check", help="Check profile hosts' Docker endpoints and budgets")
-    check.add_argument("--profile", default="laptop")
-    down = commands.add_parser("down", help="Remove a managed inventory deployment")
-    down.add_argument("--stack", default="anl4-inventory")
-    status = commands.add_parser("status", help="Show a managed inventory deployment")
-    status.add_argument("--stack", default="anl4-inventory")
-    add_gnb_parser = commands.add_parser("add-gnb", help="Add a gNodeB and UE block, then reconcile")
-    add_gnb_parser.add_argument("--stack", default="anl4-inventory")
-    add_gnb_parser.add_argument("--profile", default="laptop")
-    add_gnb_parser.add_argument("--name", required=True, help="Short name, e.g. demo-1")
-    add_gnb_parser.add_argument("--cran", default="cran-west")
-    add_gnb_parser.add_argument("--ues", type=int, default=2)
-    add_ues_parser = commands.add_parser("add-ues", help="Append UEs to a gNodeB block, then reconcile")
-    add_ues_parser.add_argument("--stack", default="anl4-inventory")
-    add_ues_parser.add_argument("--profile", default="laptop")
-    add_ues_parser.add_argument("--gnb", required=True)
-    add_ues_parser.add_argument("--count", type=int, default=1)
-    remove_gnb_parser = commands.add_parser("remove-gnb", help="Remove a gNodeB and its UEs, then reconcile")
-    remove_gnb_parser.add_argument("--stack", default="anl4-inventory")
-    remove_gnb_parser.add_argument("--profile", default="laptop")
-    remove_gnb_parser.add_argument("--gnb", required=True)
-    args = parser.parse_args()
-    if args.command == "plan":
-        return plan_command(args)
-    if args.command == "check":
-        return check_command(args)
-    if args.command == "down":
-        return down_command(args)
-    if args.command == "status":
-        return status_command(args)
-    if args.command == "add-gnb":
-        return change_command(args, lambda document, pools: add_gnb(
-            document, args.name, args.cran, args.ues, pools=pools))
-    if args.command == "add-ues":
-        return change_command(args, lambda document, pools: append_ues(
-            document, args.gnb, args.count, pools=pools))
-    if args.command == "remove-gnb":
-        keys = {f"{args.gnb}-gnb", f"{args.gnb}-ue", f"{args.gnb}-probe"}
-        return change_command(args, lambda document, pools: remove_gnb(
-            document, args.gnb, pools=pools), remove_keys=keys)
-    if args.scenario:
-        return inventory_up(args)
-    if not args.lab_profile:
-        parser.error("up needs --scenario/--profile or --lab-profile")
-    base = args.url.rstrip("/")
-    try:
-        profile = load_profile(args.lab_profile.read_bytes())
-        prefix = "/api/lab-profiles"
-        path = f"{prefix}/{quote(profile.name)}"
+        httpx.get("http://127.0.0.1:8184/api/health", timeout=1)
+        sys.exit("Stop the console first: acceptance runs its own runtime on the same lab.")
+    except httpx.HTTPError:
+        pass
+    runtime = Runtime()
+    topology = runtime.topology()
+    if topology is None:
+        sys.exit("No topology is deployed. Run: python -m anl4 up laptop-3cran")
+    runtime.save_settings(runtime.settings.model_copy(update={"harnesses_on_open": [args.harness],
+                                                             "autonomy_level": 3, "lab_mode": True}))
+    faults = QUICK if args.quick else tuple(CATALOG)
+    _event("waiting for a quiet baseline")
+    time.sleep(3 * CONFIG.telemetry_interval_s + 2)
+    if runtime.incidents.open():
+        _event(f"warning: {len(runtime.incidents.open())} incidents already open")
+    run = runtime.faults.start_run("scenario", {"acceptance": list(faults), "harness": args.harness})
+    for index, fault in enumerate(faults):
+        targets = valid_targets(topology, fault)
+        target = targets[index % len(targets)]
+        _event(f"inject {fault} on {target}")
         try:
-            current = request(base, path)
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-            current = None
-        if args.plan_only:
-            preview = request(base, f"{prefix}/preview", "POST", {"profile": profile.model_dump(mode="json")})
-        else:
-            if current is None:
-                request(base, prefix, "POST", {"profile": profile.model_dump(mode="json"),
-                                                "comment": "Imported by CLI"})
-            elif LabProfile.model_validate(current["profile"]) != profile:
-                raise ValueError("A different profile already uses this name. Rename the YAML bundle or save it in the console.")
-            preview = request(base, f"{path}/plan", "POST")
-        print(json.dumps(preview, indent=2), flush=True)
-        if preview["blockers"]:
-            return 1
-        if args.plan_only or not args.yes and input("Apply this profile? [y/N] ").strip().lower() != "y":
-            return 0
-        result = request(base, f"{path}/apply", "POST", {"token": preview["token"]}, preview["inventory_revision"])
-        print(json.dumps(result, indent=2))
-        return 0
-    except HTTPError as error:
-        print(f"Profile request failed ({error.code}): {error.read().decode(errors='replace')}")
-    except (ValueError, URLError, OSError, EOFError) as error:
-        print(f"Profile command failed: {error}")
-    return 1
+            injection = runtime.faults.inject(fault, target, ttl_s=420, run=run)
+        except Exception as error:  # noqa: BLE001
+            _event(f"  inject failed: {error}")
+            continue
+        deadline = time.time() + 360
+        while time.time() < deadline:
+            mine = [i for i in runtime.incidents.list() if i.opened_at >= injection.injected_at]
+            for proposal in list(runtime.executor.proposals.values()):
+                if proposal.state == "awaiting_approval" and proposal.created_at >= injection.injected_at:
+                    _event(f"  approve {proposal.action}({proposal.target})")
+                    runtime.executor.approve(proposal.id, "acceptance")
+            finished = [p for p in runtime.executor.proposals.values() if p.created_at >= injection.injected_at
+                        and p.state in {"verified", "unverified", "failed", "rejected", "declined"}]
+            if mine and all(i.status != "open" for i in mine) and (finished or not any(i.proposals for i in mine)):
+                break
+            if mine and finished and time.time() > deadline - 300:
+                break
+            time.sleep(2)
+        runtime.faults.clear(injection.id, by="acceptance")
+        for incident in runtime.incidents.open():
+            if incident.opened_at >= injection.injected_at:
+                runtime.incidents.close(incident.id, "acceptance step ended")
+        _event("  settle")
+        time.sleep(20)
+    runtime.faults.end_run(run.id)
+    report = runtime.report(run.id)
+    out = ROOT / "reports"
+    out.mkdir(exist_ok=True)
+    stem = out / f"acceptance-{datetime.now():%Y%m%d-%H%M%S}"
+    stem.with_suffix(".json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    stem.with_suffix(".md").write_text(markdown(report), encoding="utf-8")
+    print(markdown(report))
+    print(f"Wrote {stem}.md")
+    summary = report["summary"]
+    sys.exit(0 if summary["missed"] == 0 and summary["false_positives"] == 0 else 1)
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(prog="anl4")
+    sub = parser.add_subparsers(dest="command", required=True)
+    serve = sub.add_parser("serve")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8184)
+    for name in ("up", "plan", "topology"):
+        sub.add_parser(name).add_argument("spec")
+    sub.add_parser("down")
+    sub.add_parser("status")
+    acceptance = sub.add_parser("acceptance")
+    acceptance.add_argument("--quick", action="store_true")
+    acceptance.add_argument("--harness", default="rules")
+    args = parser.parse_args(argv)
+    if args.command == "serve":
+        from anl4.app import serve as run
+        run(args.host, args.port)
+    else:
+        globals()[f"cmd_{args.command}"](args)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

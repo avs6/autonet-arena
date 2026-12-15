@@ -1,0 +1,4 @@
+description: An N3 blackhole on one gNodeB, then a lost N6 route on another C-RAN 90 s later.
+steps:
+  - {at_s: 5, fault: n3-blackhole, target: 0, ttl_s: 240}
+  - {at_s: 95, fault: n6-route-lost, target: 2, ttl_s: 240}
