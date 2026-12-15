@@ -1,4 +1,4 @@
-// Expo panels shared by the console and the show wall: incident chapters, agent activity,
+// Expo panels shared by the console and the show wall: incident chapters, harness activity,
 // scorecard, UE fleet, live feed and the C-RAN picker. All derived from the live store plus
 // the focused incident's timeline.
 import { useEffect, useRef, useState } from "react";
@@ -6,9 +6,24 @@ import { ago, api, Entity, IncidentRow, LiveState, statusOf, useLive } from "../
 
 export type Step = "pending" | "working" | "done" | "fault";
 
-/** The incident the views follow: the newest open one, else the newest from the last 3 minutes. */
-export function focusIncident(data: LiveState | null): IncidentRow | undefined {
-  const rows = [...(data?.incidents ?? [])].sort((a, b) => b.opened_at.localeCompare(a.opened_at));
+/** The C-RAN an entity belongs to, walking up the topology (undefined for core / region). */
+export function cranOf(entities: Entity[], id?: string): string | undefined {
+  let e = entities.find((x) => x.id === id);
+  while (e && e.kind !== "cran") e = entities.find((x) => x.id === e!.parent);
+  return e?.id;
+}
+
+/** The C-RAN an incident sits in, or undefined when it is core-wide. */
+export function incidentCran(entities: Entity[], row: IncidentRow): string | undefined {
+  return cranOf(entities, row.scope) ?? row.entities.map((id) => cranOf(entities, id)).find(Boolean);
+}
+
+/** The incident the views follow: the newest open one, else the newest from the last 3 minutes.
+ *  With `site`, only incidents in that C-RAN or core-wide ones (which affect every site). */
+export function focusIncident(data: LiveState | null, site?: string): IncidentRow | undefined {
+  const entities = data?.topology?.entities ?? [];
+  const rows = [...(data?.incidents ?? [])].sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+    .filter((row) => !site || [site, undefined].includes(incidentCran(entities, row)));
   return rows.find((row) => row.status === "open") ?? rows.find((row) => Date.now() - new Date(row.updated_at).getTime() < 180_000);
 }
 
@@ -38,7 +53,7 @@ export function chapters(incident: IncidentRow | undefined, data: LiveState | nu
   const steps: { title: string; note: string; state: Step }[] = [
     { title: "Symptom detected", note: incident ? `${incident.symptoms} symptom${incident.symptoms === 1 ? "" : "s"} · ${ago(incident.opened_at)}` : "Telemetry every 2 s",
       state: !incident ? "pending" : resolved ? "done" : "fault" },
-    { title: "Agent investigates", note: running ? "Calling tools" : finished ? `${runs.reduce((n, r) => n + (r.tool_calls ?? 0), 0)} tool calls` : incident ? "Starting" : "Awaiting incident",
+    { title: "Harness investigates", note: running ? "Calling tools" : finished ? `${runs.reduce((n, r) => n + (r.tool_calls ?? 0), 0)} tool calls` : incident ? "Starting" : "Awaiting incident",
       state: running ? "working" : finished ? "done" : incident ? "working" : "pending" },
     { title: "Diagnosis", note: incident?.finding ? incident.finding.fault_class : finished ? "Undetermined" : "Awaiting evidence",
       state: incident?.finding ? "done" : finished ? "fault" : "pending" },
@@ -79,7 +94,7 @@ export function AgentActivity({ incident, detail, compact }: { incident?: Incide
   return (
     <section className="activity-panel">
       <div className="panel-top">
-        <div><h2>Agent activity</h2><p>{incident ? `Harness: ${harness}` : "Watching telemetry"}</p></div>
+        <div><h2>Autonomous Network Harness</h2><p>{incident ? `Harness: ${harness}` : "Watching telemetry"}</p></div>
         <span className="indicator" data-state={running ? "working" : incident?.finding ? "healthy" : incident ? "working" : "pending"}>
           {running ? "Investigating" : incident?.finding ? "Diagnosed" : incident ? "Queued" : "Standby"}</span>
       </div>
@@ -177,21 +192,54 @@ export function UeFleet({ cranId }: { cranId?: string }) {
   );
 }
 
-const FEED_SOURCE: Record<string, string> = { tool: "tool", finding: "agent", proposal: "agent", harness_started: "agent", symptom: "probe", opened: "probe" };
+const FEED_SOURCE: Record<string, string> = {
+  opened: "probe", symptom: "probe", scope: "probe", harness_done: "agent", resolved: "ok", closed: "ok",
+  harness_started: "agent", tool: "tool", finding: "agent", harness_failed: "fault", proposal_rejected: "fault",
+  proposal: "agent", approval: "human", declined: "fault", action: "action", verify: "ok",
+};
 
-export function Feed({ detail, link = true }: { detail: any; link?: boolean }) {
-  const events = (detail?.timeline ?? []).slice(-8).reverse();
+function feedText(e: any, name: (id?: string) => string): string {
+  const args = (params: any) => Object.values(params ?? {}).map((v) => name(String(v))).join(", ");
+  switch (e.kind) {
+    case "opened": return `Telemetry opened the incident at ${name(e.scope)}`;
+    case "symptom": return `${String(e.type ?? "").replace(/_/g, " ")} on ${name(e.entity_id ?? e.entity)} · ${e.state ?? ""}`;
+    case "harness_started": return `${e.harness} harness started investigating`;
+    case "tool": return `${e.harness ?? "agent"} called ${e.tool}(${args(e.params)}) → ${e.status}`;
+    case "finding": return `${e.harness} diagnosed ${e.finding?.fault_class ?? ""} at ${name(e.finding?.root_entity)} (${Math.round((e.finding?.confidence ?? 0) * 100)}%)${e.summary ? ` — ${e.summary}` : ""}`;
+    case "harness_done": return `${e.harness} harness finished without a diagnosis${e.summary ? ` — ${e.summary}` : ""}`;
+    case "scope": return `Incident widened from ${name(e.previous)} to ${name(e.scope)}`;
+    case "harness_failed": return `${e.harness} harness failed: ${e.error}`;
+    case "proposal_rejected": return `Proposal from ${e.harness} rejected: ${e.error}`;
+    case "proposal": return `Proposed ${e.action} on ${name(e.target)} (${e.source})`;
+    case "approval": return `Approved by ${e.user} (${e.count}/${e.needed})`;
+    case "declined": return `Declined by ${e.user}${e.reason ? `: ${e.reason}` : ""}`;
+    case "action": return `${e.action} on ${name(e.target)} ${e.state === "executing" ? `executing (by ${e.by})` : e.state}${e.detail ? ` — ${e.detail}` : ""}`;
+    case "verify": return `Verification: ${e.state}${e.detail ? ` — ${e.detail}` : ""}`;
+    case "resolved": return "All symptoms cleared — incident resolved";
+    case "closed": return `Incident closed${e.resolution ? `: ${e.resolution}` : ""}`;
+    default: return e.kind.replace(/_/g, " ");
+  }
+}
+
+export function Feed({ detail, link = true, limit = 14 }: { detail: any; link?: boolean; limit?: number }) {
+  const { data } = useLive();
+  const name = (id?: string) => data?.topology?.entities.find((x) => x.id === id)?.name ?? id ?? "";
+  const events = (detail?.timeline ?? []).slice(-limit);
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [events.length]);
   return (
     <section className="feed-panel">
-      <div className="panel-top"><h2>Live incident feed</h2>{link && detail && <a href={`#/incidents/${detail.id}`}>Full timeline</a>}</div>
+      <div className="panel-top">
+        <div><h2>Live incident feed</h2><p>{detail ? `${name(detail.scope)} · oldest at the top, newest at the bottom` : "Follows the newest incident"}</p></div>
+        {link && detail && <a href={`#/incidents/${detail.id}`}>Full timeline</a>}
+      </div>
       {events.length ? (
-        <ol className="feed">
+        <ol className="feed" ref={list}>
           {events.map((e: any, i: number) => (
-            <li key={i} data-source={FEED_SOURCE[e.kind] ?? "system"}>
-              <div className="feed-meta"><span>{e.kind.replace("_", " ")}</span><time>{new Date(e.at).toLocaleTimeString()}</time></div>
-              <strong>{e.kind === "tool" ? `${e.tool}(${Object.values(e.params ?? {}).join(", ")})` : e.kind === "symptom" ? `${e.type} · ${e.state}`
-                : e.kind === "finding" ? e.finding?.fault_class ?? e.summary : e.kind === "proposal" ? `${e.action} → ${e.target}`
-                : e.kind === "verify" || e.kind === "action" ? `${e.action} · ${e.state}` : e.kind === "approval" ? `by ${e.user}` : e.scope ?? e.harness ?? ""}</strong>
+            <li key={`${e.at}-${i}`} data-source={FEED_SOURCE[e.kind] ?? "system"}>
+              <time>{new Date(e.at).toLocaleTimeString()}</time>
+              <span className="feed-kind">{e.kind.replace(/_/g, " ")}</span>
+              <span className="feed-text">{feedText(e, name)}</span>
             </li>
           ))}
         </ol>
@@ -200,25 +248,30 @@ export function Feed({ detail, link = true }: { detail: any; link?: boolean }) {
   );
 }
 
-export function CranPicker({ value, onChange }: { value?: string; onChange: (id: string) => void }) {
+/** C-RAN sites for the side nav: status dot, gNodeB/UE counts, open-incident badge. */
+export function SiteList({ value, onChange, collapsed }: { value?: string; onChange: (id: string) => void; collapsed?: boolean }) {
   const { data } = useLive();
   const entities = data?.topology?.entities ?? [];
   const open = (data?.incidents ?? []).filter((i) => i.status === "open");
   return (
-    <div className="cran-picker">
+    <>
       {entities.filter((e) => e.kind === "cran").map((cran) => {
-        const blocks = entities.filter((e) => e.kind === "ue_block" && entities.find((g) => g.id === e.parent)?.parent === cran.id);
+        const blocks = entities.filter((e) => e.kind === "ue_block" && cranOf(entities, e.id) === cran.id);
         const total = blocks.reduce((n, b) => n + (b.attrs.count ?? 0), 0);
         const healthy = blocks.reduce((n, b) => n + (statusOf(data?.signals[b.id]) === "stale" ? 0 : data?.signals[b.id]?.healthy ?? 0), 0);
-        const hit = open.some((i) => i.scope === cran.id || i.entities.some((id) => id.startsWith(`${cran.id}-`)));
+        const incidents = open.filter((i) => incidentCran(entities, i) === cran.id).length;
+        const state = incidents || healthy < total ? "fault" : "healthy";
+        const gnbs = entities.filter((e) => e.kind === "gnb" && e.parent === cran.id).length;
         return (
-          <button key={cran.id} className={`cran-chip ${value === cran.id ? "on" : ""}`} data-state={hit || healthy < total ? "fault" : "healthy"} onClick={() => onChange(cran.id)}>
-            <span className="indicator" data-state={hit || healthy < total ? "fault" : "healthy"}>{cran.name}</span>
-            <small>{entities.filter((e) => e.kind === "gnb" && e.parent === cran.id).length} gNodeBs · {healthy}/{total} UEs</small>
+          <button key={cran.id} className={`site ${value === cran.id ? "on" : ""}`} data-state={state} onClick={() => onChange(cran.id)}
+                  title={`${cran.name} · ${gnbs} gNodeBs · ${healthy}/${total} UEs${incidents ? ` · ${incidents} open incident${incidents > 1 ? "s" : ""}` : ""}`}>
+            <span className="site-dot" data-state={state}>{cran.name.split(" ").filter((w) => w !== "C-RAN").map((w) => w[0]).join("").slice(0, 2)}</span>
+            {!collapsed && <span className="site-text"><b>{cran.name.replace(/ C-RAN$/, "")}</b><small>{gnbs} gNodeB{gnbs === 1 ? "" : "s"} · {healthy}/{total} UEs</small></span>}
+            {incidents > 0 && <em>{incidents}</em>}
           </button>
         );
       })}
-    </div>
+    </>
   );
 }
 

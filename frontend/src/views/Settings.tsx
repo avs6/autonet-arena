@@ -1,7 +1,22 @@
 import { useEffect, useState } from "react";
 import { api, useLive } from "../store";
+import Build from "./Build";
+import DocPage from "./Docs";
+import LabDiagram from "./LabDiagram";
+import Tmf from "./Tmf";
 
-export default function Settings() {
+const TABS = [
+  { id: "network", label: "Network build" },
+  { id: "lab", label: "Lab setup" },
+  { id: "system", label: "Model and autonomy" },
+  { id: "users", label: "Identity and users" },
+  { id: "harness-registration", label: "Harness registration" },
+  { id: "apis", label: "APIs" },
+  { id: "tmf", label: "TM Forum" },
+];
+
+export default function Settings({ param }: { param?: string }) {
+  const tab = TABS.some((t) => t.id === param) ? param : "network";
   const { user } = useLive();
   const [settings, setSettings] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
@@ -14,6 +29,14 @@ export default function Settings() {
     api("/api/settings").then(setSettings).catch(() => {});
     if (admin) api("/api/users").then(setUsers).catch(() => {});
   }, [admin]);
+  const nav = (
+    <nav className="subnav">{TABS.map((t) => <a key={t.id} href={`#/settings/${t.id}`} className={tab === t.id ? "on" : ""}>{t.label}</a>)}</nav>
+  );
+  if (tab === "network") return <div className="settings"><h2>Settings</h2>{nav}<Build /></div>;
+  if (tab === "harness-registration") return <div className="settings"><h2>Settings</h2>{nav}<DocPage doc="harnesses" /></div>;
+  if (tab === "lab") return <div className="settings"><h2>Settings</h2>{nav}<LabDiagram /></div>;
+  if (tab === "tmf") return <div className="settings"><h2>Settings</h2>{nav}<Tmf /></div>;
+  if (tab === "apis") return <div className="settings"><h2>Settings</h2>{nav}<DocPage doc="apis" /></div>;
   if (!settings) return null;
   const model = settings.model;
   const set = (patch: any) => setSettings({ ...settings, ...patch });
@@ -21,7 +44,8 @@ export default function Settings() {
   return (
     <div className="settings">
       <h2>Settings</h2>
-      <section className="card">
+      {nav}
+      {tab === "users" && <section className="card">
         <h3>Your identity</h3>
         <p>Signed in as <b>{user?.name ?? "nobody"}</b> ({user?.role}). The console on this machine acts as <code>local-operator</code>; a second approver signs in with a token.</p>
         <div className="row">
@@ -30,8 +54,8 @@ export default function Settings() {
             {token ? "Use this token" : "Use the local console"}
           </button>
         </div>
-      </section>
-      <section className="card">
+      </section>}
+      {tab === "system" && <section className="card">
         <h3>Model for the LLM harness</h3>
         <div className="grid">
           <label>Provider <select value={model.provider} onChange={(e) => setModel({ provider: e.target.value })} disabled={!admin}>
@@ -44,8 +68,8 @@ export default function Settings() {
         </div>
         {admin && <button onClick={() => api("/api/settings/test-model", { method: "POST" }).then(setTest)}>Test connection</button>}
         {test && <p className={test.ok ? "ok" : "bad"}>{test.ok ? `✓ ${test.reply}` : test.error}</p>}
-      </section>
-      <section className="card">
+      </section>}
+      {tab === "system" && <section className="card">
         <h3>Autonomy and harnesses</h3>
         <div className="grid">
           <label>Autonomy level <select value={settings.autonomy_level} onChange={(e) => set({ autonomy_level: +e.target.value })} disabled={!admin}>
@@ -57,8 +81,8 @@ export default function Settings() {
                  onChange={(e) => set({ harnesses_on_open: e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean) })} /></label>
         </div>
         {admin && <button className="primary" onClick={() => api("/api/settings", { method: "PUT", json: settings }).then(setSettings)}>Save</button>}
-      </section>
-      {admin && (
+      </section>}
+      {tab === "users" && admin && (
         <section className="card">
           <h3>Users and tokens</h3>
           <table><tbody>{users.map((u) => <tr key={u.name}><td>{u.name}</td><td>{u.role}</td><td>{u.created_at}</td></tr>)}</tbody></table>

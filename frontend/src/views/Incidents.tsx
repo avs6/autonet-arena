@@ -75,7 +75,7 @@ function Decision({ incidentId }: { incidentId: string }) {
               </div>
             )}
           </div>
-        )) : <p className="muted">None. The agent proposes; the UI never picks a fix.</p>}
+        )) : <p className="muted">None. The harness proposes; the UI never picks a fix.</p>}
       </section>
       <section>
         <h4>Policy</h4>

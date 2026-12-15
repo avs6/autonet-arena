@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +23,19 @@ def create_app(runtime: Runtime | None = None, port: int = 8184) -> FastAPI:
     for module in (topology, faults, incidents, harness, admin, live, show, tmf):
         app.include_router(module.router)
 
+    # TMF630: errors under /tmf-api carry {code, reason, message, status}.
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, error: StarletteHTTPException):
+        if request.url.path.startswith("/tmf-api"):
+            return JSONResponse(tmf.tmf_error(error.status_code, str(error.detail)), error.status_code, headers=error.headers)
+        return await http_exception_handler(request, error)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/tmf-api"):
+            return JSONResponse(tmf.tmf_error(400, "Invalid request", str(error.errors()[:3])), 400)
+        return await request_validation_exception_handler(request, error)
+
     @app.get("/api/health")
     def health():
         rt = app.state.runtime
@@ -31,7 +47,9 @@ def create_app(runtime: Runtime | None = None, port: int = 8184) -> FastAPI:
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
-            if path.startswith(("api/", "tmf-api/", "ws/", "mcp")):
+            if path.startswith("tmf-api"):
+                return JSONResponse(tmf.tmf_error(404, "Not found", f"No TMF API at /{path}"), 404)
+            if path.startswith(("api/", "ws/", "mcp")):
                 return JSONResponse({"detail": "Not found"}, 404)
             target = DIST / path
             return FileResponse(target if path and target.is_file() else DIST / "index.html")

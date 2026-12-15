@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    fs: { allow: [".."] }, // docs/*.md are imported as raw text
     proxy: {
       "/api": "http://127.0.0.1:8184",
       "/ws": { target: "ws://127.0.0.1:8184", ws: true },

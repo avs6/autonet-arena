@@ -263,6 +263,10 @@ class Runtime:
         return run
 
     def _proposal_event(self, proposal: Proposal, kind: str, data: dict):
+        if kind == "verify" and proposal.state == "verified":
+            # The fix worked: the injected faults it repaired are no longer active.
+            threading.Thread(target=self.faults.repaired, args=(proposal.target, proposal.action),
+                             daemon=True).start()
         incident = self.incidents.get(proposal.incident_id)
         if incident:
             with self.incidents.lock:

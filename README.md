@@ -2,7 +2,7 @@
 
 A live 5G lab (Open5GS core and UERANSIM radio in Docker) in which **telemetry opens incidents**, **harnesses diagnose them with read-only tools**, and an **executor applies only approved, verified fixes**. A fault engine breaks the network on purpose and keeps a sealed answer key, so every run can be scored honestly afterwards.
 
-The design is [plan-v4.md](plan-v4.md). Rules for coding agents are in [AGENTS.md](AGENTS.md).
+The design is [plan-v4.md](plan-v4.md); what comes next is in [ROADMAP.md](ROADMAP.md). Rules for coding agents are in [AGENTS.md](AGENTS.md).
 
 ```
 fault engine ──► lab (Docker) ──► telemetry ──► detectors ──► correlator ──► incident
@@ -60,7 +60,7 @@ cd frontend; npm install; npm run build
 | Network | One schematic per C-RAN (UE tiles → gNodeB → UPF → router → edge app) or a map. Every colour comes from that entity's own signal; anything older than 6 s shows grey. Click an entity to inspect it. |
 | Incidents | List, ordered timeline (symptoms → tool calls → finding → proposal → approval → action → verify), and a decision panel. The UI never chooses a fix. |
 | Lab | Fault catalog with target pickers, active faults, chaos and scenario programs, and run reports. Reports appear only after a run ends. |
-| Agents | Harnesses, conformance, remote registration, and side-by-side runs on the same incident. |
+| Harnesses | Autonomous Network Harnesses: conformance, remote registration, and side-by-side runs on the same incident. |
 | Build | Edit a topology spec, plan the diff, apply it, view revisions. |
 | Settings | Identity, model provider, autonomy, users and tokens. |
 | `#/show`, `#/director` | Expo wall and its control panel. A storyline injects one fault and then shows only what really happens. |

@@ -54,7 +54,8 @@ class Director:
             raise ValueError("A storyline is already running")
         if name not in STORYLINES:
             raise KeyError(name)
-        self.state = {"storyline": name, **STORYLINES[name], "stage": None, "events": [], "error": None}
+        self.state = {"storyline": name, **STORYLINES[name], "stage": None, "events": [], "error": None,
+                      "running": True}
         self.thread = threading.Thread(target=self._run, args=(name,), daemon=True)
         self.thread.start()
 
@@ -113,6 +114,8 @@ class Director:
             self.runtime.touch()
         finally:
             rt.save_settings(saved)
+            self.state["running"] = False
+            self.runtime.touch()
 
 
 def _director(request: Request) -> Director:

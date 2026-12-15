@@ -1,5 +1,5 @@
 from anl4.faults.catalog import CATALOG
-from anl4.faults.engine import plan_chaos
+from anl4.faults.engine import Injection, plan_chaos, repaired_by
 from anl4.faults.mechanisms import MECHANISMS, valid_targets
 from anl4.detection.detectors import DETECTOR_NAMES
 from anl4.topology.generator import expand, load_spec
@@ -25,3 +25,18 @@ def test_chaos_schedule_is_seeded_and_never_stacks_faults_on_one_target():
     for step in first:
         assert step["at_s"] >= busy.get(step["target"], 0), step
         busy[step["target"]] = step["at_s"] + step["ttl_s"]
+
+
+def test_a_verified_fix_repairs_faults_on_its_target_and_below_never_above():
+    topology = expand(load_spec("laptop-1cran"))
+    def injected(fault, target):
+        return Injection(id=f"{fault}@{target}", run_id="r", fault=fault, target=target, injected_at="", ttl_s=300, expires=0)
+    gnb_down = injected("gnb-down", "cran-1-gnb-1")
+    latency = injected("n3-latency", "cran-1-gnb-2")
+    fiber = injected("fiber-cut", "cran-1")
+    route = injected("n6-route-lost", "cran-1-upf")
+    every = [gnb_down, latency, fiber, route]
+    assert repaired_by(topology, every, "cran-1-gnb-1", "restart_gnb") == [gnb_down.id]
+    assert repaired_by(topology, every, "cran-1", "clear_link_impairment") == [latency.id, fiber.id]
+    assert repaired_by(topology, every, "cran-1-upf", "restore_route") == [route.id]
+    assert repaired_by(topology, [fiber], "cran-1-gnb-1", "clear_link_impairment") == []

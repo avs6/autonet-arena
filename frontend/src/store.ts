@@ -23,6 +23,7 @@ export type Proposal = {
 export type HarnessRun = {
   id: string; incident_id: string; harness: string; status: string; started_at: string;
   finished_at?: string; latency_s?: number; tool_calls: number; summary?: string;
+  finding?: { fault_class: string; root_entity?: string; confidence?: number } | null;
 };
 export type LiveState = {
   topology: Topology | null; signals: Record<string, Signal>; signals_at: string | null;
@@ -131,5 +132,14 @@ export function statusOf(signal: Signal | undefined): "healthy" | "degraded" | "
   if (signal.status === "up" || signal.status === "healthy") return "healthy";
   if (signal.status === "down") return "down";
   return "degraded";
+}
+export type MapState = ReturnType<typeof statusOf>;
+const RANK: Record<MapState, number> = { unknown: 0, healthy: 1, stale: 2, degraded: 3, down: 4 };
+export const worstOf = (states: MapState[]): MapState => states.reduce<MapState>((w, s) => (RANK[s] > RANK[w] ? s : w), "unknown");
+/** Status of an entity from its own subtree only (a gNodeB and its UEs; a site and its equipment; the core and its NFs),
+ *  so a fault in one site never colours another. */
+export function mapStatus(data: LiveState | null, entities: Entity[], id: string): MapState {
+  const below = (root: string): string[] => entities.filter((e) => e.parent === root).flatMap((e) => [e.id, ...below(e.id)]);
+  return worstOf([id, ...below(id)].map((x) => statusOf(data?.signals[x])));
 }
 export const MARK = { healthy: "✓", degraded: "!", down: "×", stale: "?", unknown: "·" } as const;

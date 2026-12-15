@@ -2,19 +2,14 @@ import { useEffect, useState } from "react";
 import { api, useLive, useToasts } from "./store";
 import Network from "./views/Network";
 import Incidents from "./views/Incidents";
-import Lab from "./views/Lab";
 import Agents from "./views/Agents";
-import Build from "./views/Build";
 import Settings from "./views/Settings";
-import { ShowWall, Director } from "./views/Show";
+import { ShowWall } from "./views/Show";
 
 const ROUTES = [
   { path: "network", label: "Network" },
   { path: "incidents", label: "Incidents" },
-  { path: "lab", label: "Lab" },
-  { path: "agents", label: "Agents" },
-  { path: "build", label: "Build" },
-  { path: "director", label: "Show" },
+  { path: "harnesses", label: "Harnesses" },
   { path: "settings", label: "Settings" },
 ];
 
@@ -26,7 +21,8 @@ function useRoute(): [string, string | undefined] {
     addEventListener("hashchange", update);
     return () => removeEventListener("hashchange", update);
   }, []);
-  return [parts[0] || "network", parts[1]];
+  const legacy: Record<string, [string, string | undefined]> = { lab: ["network", undefined], agents: ["harnesses", undefined], director: ["show", undefined], docs: ["settings", "harness-registration"], api: ["settings", "apis"], build: ["settings", "network"] };
+  return legacy[parts[0]] ?? [parts[0] || "network", parts[1]];
 }
 
 function useTick(ms = 1000) {
@@ -42,6 +38,7 @@ function Masthead({ route }: { route: string }) {
   return (
     <header className="masthead">
       <a className="brand" href="#/network"><span>A</span>AutoNet Arena</a>
+      <a className="tmf-badge" href="#/settings/tmf" title="TMF639 · TMF642 · TMF652 v4 Open APIs">TM Forum Open APIs</a>
       <nav className="tabs">
         {ROUTES.map((item) => (
           <a key={item.path} href={`#/${item.path}`} className={route === item.path ? "on" : ""}>
@@ -75,7 +72,7 @@ export default function App() {
   const [route, param] = useRoute();
   useTick();
   if (route === "show") return <ShowWall />;
-  const View = { network: Network, incidents: Incidents, lab: Lab, agents: Agents, build: Build, settings: Settings, director: Director }[route] ?? Network;
+  const View = { network: Network, incidents: Incidents, harnesses: Agents, settings: Settings }[route] ?? Network;
   return (
     <>
       <Masthead route={route} />

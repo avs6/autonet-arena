@@ -1,5 +1,5 @@
 // The Expo service flow for one C-RAN: control plane above, subscriber path below,
-// animated packets on live wires and amber evidence pulses when an agent inspects a node.
+// animated packets on live wires and amber evidence pulses when the Autonomous Network Harness inspects a node.
 // Every node and wire state comes from that entity's own live signal.
 import { useEffect, useRef } from "react";
 import { Entity, Signal, statusOf, useLive } from "../store";
@@ -10,7 +10,7 @@ type WireState = "live" | "idle" | "fault";
 const LAYOUT: Record<NodeName, { x: number; y: number; id: string; title: string; control?: boolean; agent?: boolean }> = {
   amf: { x: 29, y: 24, id: "AMF", title: "Registration", control: true },
   smf: { x: 51, y: 24, id: "SMF", title: "Session control", control: true },
-  agent: { x: 82, y: 24, id: "AI", title: "Agent", agent: true },
+  agent: { x: 82, y: 24, id: "ANH", title: "Autonomous Network Harness", agent: true },
   ue: { x: 10, y: 69, id: "UE", title: "Subscribers" },
   ran: { x: 29, y: 69, id: "RAN", title: "gNodeB" },
   upf: { x: 51, y: 69, id: "UPF", title: "User plane" },
@@ -188,7 +188,7 @@ export function FlowLegend() {
   return (
     <div className="map-footer">
       <span className="key control-key">Control signaling</span><span className="key user-key">Subscriber path</span>
-      <span className="key diagnostic-key">Agent evidence</span><span className="key fault-key">Interrupted path</span>
+      <span className="key diagnostic-key">Harness evidence</span><span className="key fault-key">Interrupted path</span>
     </div>
   );
 }

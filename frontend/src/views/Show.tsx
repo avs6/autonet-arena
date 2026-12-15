@@ -1,4 +1,5 @@
-// Expo wall (no controls, big type) and the director. Same panels and service flow as the console.
+// The show wall: the Expo story on one screen, with the storyline director and fix
+// approvals built in, so the presenter never has to leave it.
 import { useEffect, useState } from "react";
 import ServiceFlow, { FlowLegend, useLiveFlow } from "../components/ServiceFlow";
 import { AgentActivity, Chapters, chapters, Feed, focusIncident, useIncidentDetail, usePulses } from "../components/Story";
@@ -13,12 +14,62 @@ function useWallCran() {
   return e?.id ?? entities.find((x) => x.kind === "cran")?.id;
 }
 
+/** Storyline launcher: a small menu in the wall header. */
+function DirectorMenu({ running }: { running: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [storylines, setStorylines] = useState<any[]>([]);
+  useEffect(() => { api("/api/show/storylines").then(setStorylines).catch(() => {}); }, []);
+  return (
+    <div className="director-menu">
+      <button className="quiet" onClick={() => setOpen(!open)} disabled={running} title={running ? "A storyline is running" : ""}>
+        {running ? "Storyline running…" : "Run a storyline ▾"}
+      </button>
+      {open && !running && (
+        <div className="director-pop">
+          {storylines.map((story) => (
+            <button key={story.id} className="story-option" onClick={() => { setOpen(false); api(`/api/show/start/${story.id}`, { method: "POST" }); }}>
+              <span className="eyebrow">L{story.level} · {story.harnesses.join(" + ")}</span>
+              <b>{story.title}</b>
+              <small>{story.narration}</small>
+            </button>
+          ))}
+          <p className="muted">A storyline injects one fault, then only waits. Everything after that is the real system.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Fixes waiting for a person, with the buttons right on the wall. */
+function ApprovalBanner() {
+  const { data, user } = useLive();
+  const awaiting = (data?.proposals ?? []).filter((p) => p.state === "awaiting_approval");
+  const needed = data?.policy.two_person ? 2 : 1;
+  const name = (id: string) => data?.topology?.entities.find((e) => e.id === id)?.name ?? id;
+  if (!awaiting.length) return null;
+  return (
+    <div className="approval-banner">
+      {awaiting.map((p) => (
+        <div key={p.id} className="approval-row">
+          <span className="indicator" data-state="working">Fix waiting for approval</span>
+          <span className="approval-what"><b>{p.action.replace(/_/g, " ")}</b> on <b>{name(p.target)}</b>
+            <small>proposed by {p.source}{needed > 1 ? ` · ${p.approvals.length}/${needed} approvals` : ""}{p.rationale ? ` · ${p.rationale}` : ""}</small></span>
+          <button className="primary big" disabled={p.approvals.includes(user?.name ?? "")}
+                  onClick={() => api(`/api/proposals/${p.id}/approve`, { method: "POST" })}>Approve fix</button>
+          <button className="quiet" onClick={() => api(`/api/proposals/${p.id}/decline`, { method: "POST", json: { reason: "declined on the show wall" } })}>Decline</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ShowWall() {
   const { data } = useLive();
   const entities = data?.topology?.entities ?? [];
   // A storyline frames the wall only while it is running or just finished; old runs do not linger.
   const lastAt = data?.show?.events?.[data.show.events.length - 1]?.at;
   const show = data?.show?.storyline && (!lastAt || Date.now() / 1000 - lastAt < 300) ? data.show : null;
+  const running = !!data?.show?.running;
   const incident = focusIncident(data);
   const detail = useIncidentDetail(incident);
   const pulses = usePulses(detail, entities);
@@ -36,19 +87,22 @@ export function ShowWall() {
   return (
     <div className="wall">
       <header className="wall-head">
-        <a className="brand" href="#/network"><span>A</span>AutoNet Arena</a>
+        <a className="brand" href="#/network" title="Back to the console"><span>A</span>AutoNet Arena</a>
         <div className="wall-kpis">
           <div><b className={healthy === total ? "good" : "bad"}>{healthy}/{total}</b><span>subscribers served</span></div>
           <div><b className={data.incidents.some((i) => i.status === "open") ? "bad" : "good"}>{data.incidents.filter((i) => i.status === "open").length}</b><span>open incidents</span></div>
           <div><b className="auto">L{data.policy.level}</b><span>autonomy</span></div>
+          <DirectorMenu running={running} />
         </div>
       </header>
       <div className="opening">
         <div>
           <h1>{show?.title ? <>{show.title.replace(/\.$/, "")}<span>.</span></> : incident?.status === "open" ? <>Follow the <span>5G incident.</span></> : <>Self-healing <span>5G, live.</span></>}</h1>
-          <p>{show?.narration ?? "A real 5G core and radio network. Telemetry opens incidents; an agent diagnoses them with read-only tools; fixes are approved and verified."}</p>
+          <p>{show?.narration ?? "A real 5G core and radio network. Telemetry opens incidents; an Autonomous Network Harness diagnoses them with read-only tools; fixes are approved and verified."}</p>
+          {show?.error && <p className="bad">Storyline stopped: {show.error}</p>}
         </div>
       </div>
+      <ApprovalBanner />
       <Chapters steps={chapters(incident, data)} />
       <div className="stage-layout">
         <section className="stage-panel">
@@ -74,44 +128,5 @@ export function ShowWall() {
       )}
       <Feed detail={detail} link={false} />
     </div>
-  );
-}
-
-export function Director() {
-  const { data } = useLive();
-  const [storylines, setStorylines] = useState<any[]>([]);
-  useEffect(() => { api("/api/show/storylines").then(setStorylines).catch(() => {}); }, []);
-  const show = data?.show;
-  const awaiting = (data?.proposals ?? []).filter((p) => p.state === "awaiting_approval");
-  return (
-    <>
-      <div className="opening">
-        <div><h1>Run the <span>show.</span></h1>
-          <p>Open the <a href="#/show" target="_blank">show wall</a> on the big screen. A storyline injects one fault, then only waits: everything after that is the real system.</p></div>
-      </div>
-      <div className="story-grid">
-        {storylines.map((story) => (
-          <section key={story.id} className="panel">
-            <p className="eyebrow">L{story.level} · {story.harnesses.join(" + ")}</p>
-            <h2>{story.title}</h2><p className="muted">{story.narration}</p>
-            <button className="primary" onClick={() => api(`/api/show/start/${story.id}`, { method: "POST" })}>Run storyline</button>
-          </section>
-        ))}
-      </div>
-      {show && (
-        <section className="panel">
-          <h2>{show.title}</h2>
-          <ol className="joblog">{(show.events ?? []).map((e: any, i: number) => <li key={i}><b>{e.stage}</b> {e.text}</li>)}</ol>
-          {show.error && <p className="bad">{show.error}</p>}
-        </section>
-      )}
-      {awaiting.map((p) => (
-        <section key={p.id} className="panel row">
-          <span><b>{p.action}</b> on {data?.topology?.entities.find((e) => e.id === p.target)?.name ?? p.target} is awaiting approval</span>
-          <span className="spacer" />
-          <button className="primary" onClick={() => api(`/api/proposals/${p.id}/approve`, { method: "POST" })}>Approve</button>
-        </section>
-      ))}
-    </>
   );
 }

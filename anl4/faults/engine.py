@@ -64,6 +64,21 @@ def run_from(data: dict) -> Run:
     return Run(**data)
 
 
+def repaired_by(topology, injections: list[Injection], fix_target: str, action: str) -> list[str]:
+    """Injections a verified `action` on `fix_target` repairs: the fault must accept that action as
+    its fix, and sit on the same entity or one beneath it (a link fix on a C-RAN repairs link
+    impairments on its gNodeBs, not a lost route on its UPF). Never on an entity above it."""
+    def at_or_below(entity_id: str) -> bool:
+        while entity_id:
+            if entity_id == fix_target:
+                return True
+            entity = next((e for e in topology.entities if e.id == entity_id), None)
+            entity_id = entity.parent if entity else None
+        return False
+    return [injection.id for injection in injections if injection.active and at_or_below(injection.target)
+            and action in CATALOG[injection.fault].accepted_actions]
+
+
 def plan_chaos(seed: int, duration_s: float, mean_interval_s: float, faults: list[str],
                targets: dict[str, list[str]], ttl_s: float) -> list[dict]:
     """A seeded Poisson schedule: [{at_s, fault, target, ttl_s}]. Pure and deterministic.
@@ -189,6 +204,26 @@ class FaultEngine:
         for injection in self.active():
             self.clear(injection.id)
             cleared += 1
+        return cleared
+
+    def repaired(self, fix_target: str, action: str) -> list[str]:
+        """A verified fix on `fix_target` repaired the active faults on it or below it.
+
+        Clears them now (the mechanism's clear is idempotent) instead of leaving them
+        "active" until their TTL, so the console stops showing a fault that is gone.
+        """
+        topology = self.topology()
+        if topology is None:
+            return []
+        cleared = []
+        for injection_id in repaired_by(topology, self.active(), fix_target, action):
+            try:
+                self.clear(injection_id, by=f"fixed:{action}")
+                cleared.append(injection_id)
+            except Exception as error:  # noqa: BLE001 - recorded on the injection
+                found = self.find(injection_id)
+                if found:
+                    found.error = f"clear after fix failed: {error}"
         return cleared
 
     def _reap(self):

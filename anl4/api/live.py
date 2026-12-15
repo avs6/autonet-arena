@@ -33,8 +33,9 @@ def state(runtime) -> dict:
         "collector_error": runtime.collector_error,
         "incidents": [incident_row(item) for item in runtime.incidents.list()[-100:]],
         "proposals": [asdict(item) for item in list(executor.proposals.values())[-100:]],
-        "harness_runs": [{key: run.get(key) for key in ("id", "incident_id", "harness", "status", "started_at",
-                                                         "finished_at", "latency_s", "tool_calls", "summary")}
+        "harness_runs": [{**{key: run.get(key) for key in ("id", "incident_id", "harness", "status", "started_at",
+                                                            "finished_at", "latency_s", "tool_calls", "summary")},
+                          "finding": (run.get("findings") or [None])[0]}
                          for run in runtime.harness_runs[-100:]],
         "policy": {"level": runtime.policy.level, "kill_switch": runtime.policy.kill_switch,
                    "two_person": runtime.policy.two_person},
