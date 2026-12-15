@@ -13,8 +13,9 @@ def test_tmf639_resources_mirror_the_topology_with_tmf630_paging_fields_and_erro
     resources = client.get(RIM).json()
     assert {item["id"] for item in resources} == {entity.id for entity in runtime.topology().entities}
     gnb = client.get(f"{RIM}/cran-1-gnb-1").json()
-    assert gnb["resourceRelationship"][0]["relationshipType"] == "isContainedIn"
-    assert gnb["resourceRelationship"][0]["resource"]["id"] == "cran-1"
+    assert (gnb["resourceRelationship"][0]["relationshipType"], gnb["resourceRelationship"][0]["id"]) == ("isContainedIn", "cran-1")
+    assert gnb["place"]["geometry"] and gnb["resourceSpecification"]["href"].endswith("/resource?category=gnb")  # v4: one object, and a link
+    assert all("place" not in item or item["place"] for item in resources)  # no empty values
     page = client.get(RIM, params={"category": "gnb", "fields": "name", "limit": 1})
     assert page.status_code == 206 and page.headers["X-Result-Count"] == "1"
     assert int(page.headers["X-Total-Count"]) == sum(e.kind == "gnb" for e in runtime.topology().entities)
@@ -85,7 +86,7 @@ def test_tmf642_acknowledge_and_clear_change_the_alarm_but_never_the_incident(cl
     for _ in range(2):  # the second one changes nothing
         assert client.patch(route, json=ack, headers=console).status_code == 200
     alarm = client.get(route).json()
-    assert (alarm["ackState"], alarm["ackUserId"], alarm["state"]) == ("acknowledged", "noc-7", "raised") and alarm["ackTime"]
+    assert (alarm["ackState"], alarm["ackUserId"], alarm["state"]) == ("acknowledged", "noc-7", "raised") and "alarmClearedTime" not in alarm
     [noted] = [event for event in incident.timeline if event["kind"] == "alarm"]
     assert (noted["state"], noted["user"], noted["by"]) == ("acknowledged", "noc-7", "local-operator")
 

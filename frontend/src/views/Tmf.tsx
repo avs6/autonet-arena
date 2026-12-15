@@ -32,7 +32,7 @@ const APIS: Api[] = [
   { id: "TMF652", name: "Resource Order Management", version: "v4", resource: "resourceOrder",
     path: "/tmf-api/resourceOrderManagement/v4/resourceOrder",
     maps: "Each network build as a resource order. POSTing an order deploys a topology spec to the lab.",
-    filter: ["state", "completed"], required: ["id", "href", "@type", "state", "orderDate", "resourceOrderItem"],
+    filter: ["state", "completed"], required: ["id", "href", "@type", "state", "orderDate", "orderItem"],
     enums: { state: ["acknowledged", "rejected", "pending", "held", "inProgress", "cancelled", "completed", "failed", "partial",
                      "assessingCancellation", "pendingCancellation"] },
     count: (items) => `${items.length} orders` },

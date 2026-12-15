@@ -97,22 +97,30 @@ def _base(request: Request) -> str:
     return str(request.base_url).rstrip("/") + "/tmf-api"
 
 
+def _known(body: dict) -> dict:
+    """TMF630 leaves an attribute without a value out; the v4 schemas do not allow null."""
+    return {key: value for key, value in body.items() if value is not None}
+
+
 def _resource(entity, status: dict, base: str) -> dict:
     state = status.get("status", "unknown")
-    return {"id": entity.id, "href": f"{base}{RIM}/resource/{entity.id}", "name": entity.name,
+    return _known({
+            "id": entity.id, "href": f"{base}{RIM}/resource/{entity.id}", "name": entity.name,
             "@type": "LogicalResource", "@baseType": "Resource",
             "category": entity.kind,
-            "resourceSpecification": {"id": entity.kind, "name": entity.kind, "@referredType": "ResourceSpecification"},
+            "resourceSpecification": {"id": entity.kind, "name": entity.kind, "@referredType": "ResourceSpecification",
+                                      "href": f"{base}{RIM}/resource?category={entity.kind}"},
             "operationalState": "enable" if state in {"healthy", "up"} else "disable",
             "administrativeState": "unlocked",
             "resourceStatus": "available" if state in {"healthy", "up"} else "alarm" if state != "unknown" else "unknown",
-            "place": [{"id": entity.id, "@type": "GeographicLocation",
-                       "geometry": {"lat": entity.lat, "lon": entity.lon}}] if entity.lat is not None else [],
-            "resourceRelationship": ([{"relationshipType": "isContainedIn",
-                                       "resource": {"id": entity.parent, "href": f"{base}{RIM}/resource/{entity.parent}"}}]
+            "place": {"id": entity.id, "href": f"{base}{RIM}/resource/{entity.id}?fields=place", "role": "location",
+                      "@type": "GeographicLocation", "@baseType": "Place",  # the type adds `geometry`
+                      "geometry": {"lat": entity.lat, "lon": entity.lon}} if entity.lat is not None else None,
+            "resourceRelationship": ([{"relationshipType": "isContainedIn", "id": entity.parent,
+                                       "href": f"{base}{RIM}/resource/{entity.parent}"}]
                                      if entity.parent else []),
             "resourceCharacteristic": [{"name": key, "value": value} for key, value in entity.attrs.items()
-                                       if key not in {"imsis", "cidrs"}]}
+                                       if key not in {"imsis", "cidrs"}]})
 
 
 @router.get("")
@@ -153,14 +161,14 @@ def alarm_body(incident, symptom, base: str) -> dict:
             "alarmChangedTime": max([symptom.last_seen] + [mark["at"] for mark in (ack, cleared) if mark]),
             "alarmClearedTime": None if raised else cleared["at"] if cleared else symptom.last_seen,
             "alarmedObject": {"id": symptom.entity_id, "href": f"{base}{RIM}/resource/{symptom.entity_id}",
-                              "@referredType": "Resource"},
+                              "@type": "Resource"},
             "isRootCause": False, "correlatedAlarm": [], "parentAlarm": [],
             "ackState": "acknowledged" if ack else "unacknowledged", "externalAlarmId": incident.id}
     if ack:
-        body |= {"ackUserId": ack["user"], "ackSystemId": ack["system"], "ackTime": ack["at"]}
+        body |= {"ackUserId": ack["user"], "ackSystemId": ack["system"]}
     if cleared:
         body |= {"clearUserId": cleared["user"], "clearSystemId": cleared["system"]}
-    return body
+    return _known(body)
 
 
 def _symptoms(runtime) -> list[tuple]:
@@ -312,7 +320,8 @@ def ticket_body(incident, kind: str | None, base: str) -> dict:
     severity = ("Minor" if causes == ["probe_latency_slo"] else
                 "Critical" if kind in {"region", "core", "cran"} else "Major")
     notes = [(index, event["at"], _note(event)) for index, event in enumerate(incident.timeline)]
-    return {"id": incident.id, "href": f"{base}{TICKET}/troubleTicket/{incident.id}", "@type": "TroubleTicket",
+    return _known({
+            "id": incident.id, "href": f"{base}{TICKET}/troubleTicket/{incident.id}", "@type": "TroubleTicket",
             "name": f"{', '.join(causes) or 'incident'} on {incident.scope}", "ticketType": "incident",
             "description": (incident.finding or {}).get("summary") or f"Symptoms: {', '.join(causes)}. Not diagnosed.",
             "severity": severity, "status": status, "statusChangeDate": changed_at, "statusChangeReason": reason,
@@ -324,7 +333,7 @@ def ticket_body(incident, kind: str | None, base: str) -> dict:
                              + [{"id": item["id"], "href": item["href"], "role": "alarm", "@referredType": "Alarm"}
                                 for item in (alarm_body(incident, symptom, base) for symptom in incident.symptoms)],
             "note": [{"id": str(index), "date": at, "author": note[0], "text": note[1], "@type": "Note"}
-                     for index, at, note in notes if note]}
+                     for index, at, note in notes if note]})
 
 
 def _ticket(request: Request, incident) -> dict:
@@ -372,13 +381,19 @@ def add_notes(ticket_id: str, body: dict, request: Request, user: dict = require
     return _ticket(request, incident)
 
 
+def _order_items(state: str, name: str | None, base: str) -> list[dict]:
+    """The ordered resource is the whole topology, so it links to the inventory the topology fills."""
+    return [{"id": "1", "action": "add", "state": state, "@type": "ResourceOrderItem",
+             "resource": {"id": name or "topology", "href": f"{base}{RIM}/resource", "name": name or "topology",
+                          "@type": "LogicalResource"}}]
+
+
 def _orders(request: Request) -> list[dict]:
     base = _base(request)
-    return [{"id": f"rev-{item['rev']}", "href": f"{base}{ORDER}/resourceOrder/rev-{item['rev']}", "@type": "ResourceOrder",
+    return [_known({"id": f"rev-{item['rev']}", "href": f"{base}{ORDER}/resourceOrder/rev-{item['rev']}", "@type": "ResourceOrder",
              "state": "completed", "orderDate": item.get("saved_at"), "completionDate": item.get("saved_at"),
              "description": f"Deploy topology {item.get('name')}", "category": "topology",
-             "resourceOrderItem": [{"id": "1", "action": "add", "state": "completed", "@type": "ResourceOrderItem",
-                                    "resource": {"name": item.get("name"), "@type": "LogicalResource"}}]}
+             "orderItem": _order_items("completed", item.get("name"), base)})
             for item in _rt(request).topologies.revisions()]
 
 
@@ -396,25 +411,23 @@ def resource_order(order_id: str, request: Request):
         found = {"id": order_id, "href": f"{_base(request)}{ORDER}/resourceOrder/{order_id}", "@type": "ResourceOrder",
                  "state": state, "orderDate": job.get("started_at"), "completionDate": job.get("finished_at"),
                  "description": f"Deploy topology {job.get('spec')}", "category": "topology",
-                 "resourceOrderItem": [{"id": "1", "action": "add", "state": state, "@type": "ResourceOrderItem",
-                                        "resource": {"name": job.get("spec"), "@type": "LogicalResource"}}]}
+                 "orderItem": _order_items(state, job.get("spec"), _base(request))}
     if found is None:
         raise HTTPException(404, f"No resource order with id {order_id}")
-    return found
+    return _known(found)
 
 
 @router.post(ORDER + "/resourceOrder", status_code=201)
 def order(body: dict, request: Request, user: dict = require("operator")):
     """The order's first item carries a topology spec as its resource characteristic `spec`."""
     try:
-        item = body["resourceOrderItem"][0]
+        item = body["orderItem"][0]
         spec = next(c["value"] for c in item["resource"]["resourceCharacteristic"] if c["name"] == "spec")
         job = _rt(request).apply_spec(TopologySpec.model_validate(spec))
     except (KeyError, IndexError, StopIteration, TypeError):
-        raise HTTPException(400, "resourceOrderItem[0].resource.resourceCharacteristic must contain 'spec'")
+        raise HTTPException(400, "orderItem[0].resource.resourceCharacteristic must contain 'spec'")
     except ValueError as error:
         raise HTTPException(409, str(error))
     return {"id": job["id"], "href": f"{_base(request)}{ORDER}/resourceOrder/{job['id']}", "@type": "ResourceOrder",
             "state": "inProgress", "orderDate": job["started_at"],
-            "resourceOrderItem": [{"id": "1", "action": "add", "state": "inProgress", "@type": "ResourceOrderItem",
-                                   "resource": {"name": spec.get("name"), "@type": "LogicalResource"}}]}
+            "orderItem": _order_items("inProgress", spec.get("name"), _base(request))}

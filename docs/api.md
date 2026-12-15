@@ -164,7 +164,7 @@ Every list endpoint supports `?fields=a,b` (attribute selection; `id`, `href`, `
 | PATCH | `/tmf-api/troubleTicket/v4/troubleTicket/{id}` | operator | TMF621: adds a note, `{"note": [{"text": "…", "author": "…"}]}`. |
 | GET | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | – | TMF652: network builds as resource orders. |
 | GET | `/tmf-api/resourceOrderManagement/v4/resourceOrder/{id}` | – | TMF652: one order, including one still in progress. |
-| POST | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | operator | TMF652: deploys a topology. `resourceOrderItem[0].resource.resourceCharacteristic` must hold `{"name": "spec", "value": <spec>}`. |
+| POST | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | operator | TMF652: deploys a topology. `orderItem[0].resource.resourceCharacteristic` must hold `{"name": "spec", "value": <spec>}`. |
 
 ### Acknowledging and clearing
 
