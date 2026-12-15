@@ -5,6 +5,7 @@ import pytest
 from anl4.detection import correlator as correlation
 from anl4.detection.correlator import Correlator
 from anl4.detection.detectors import evaluate
+from anl4.incidents.report import incident_report
 from anl4.incidents.store import IncidentStore
 from anl4.telemetry.collector import Collector
 from anl4.topology.generator import expand, load_spec
@@ -75,3 +76,20 @@ def test_one_bad_upf_read_is_unknown_and_never_repeated_as_a_missing_route(topol
         assert [sample[upf.id]["route_ok"] for sample in samples] == [expected, True, True]
         assert not evaluate({upf.id: "upf"}, samples)
         collector = Collector()
+
+
+def test_the_root_cause_report_names_the_cause_the_evidence_and_the_fix():
+    at = "2026-01-01T00:00:{:02d}+00:00".format
+    incident = {"id": "inc-1", "scope": "gnb-x", "opened_at": at(0), "diagnosed_at": at(8), "resolved_at": at(30), "closed_at": None,
+                "finding": {"fault_class": "gnb-down", "root_entity": "gnb-x", "confidence": 0.9, "harness": "rules",
+                            "summary": "It is not running.", "evidence_refs": ["e1"]},
+                "symptoms": [{"type": "gnb_not_running", "entity_id": "gnb-x", "first_seen": at(0), "detail": "a | b"}],
+                "timeline": [{"at": at(0), "kind": "opened"}, {"at": at(30), "kind": "resolved"}]}
+    fix = {"action": "restart_gnb", "target": "gnb-x", "source": "rules", "state": "verified", "approvals": [], "executed_at": at(9), "detail": ""}
+    checks = [{"at": at(7), "type": "tool", "data": {"tool": "gnb_state", "params": {"entity_id": "gnb-x"}, "status": "ok", "evidence_id": "e1"}}]
+    text = incident_report(incident, [fix], [{"harness": "rules", "events": checks}], None)
+    assert "The cause was **gNodeB powered off** on **gnb-x**. The fix `restart_gnb` on gnb-x worked." in text
+    assert "| Diagnosed | 00:00:08 | 8 s |" in text and "| Resolved | 00:00:30 | 30 s |" in text
+    assert "| 00:00:07 | rules | gnb state | gnb-x | ok | yes |" in text and "a / b" in text
+    unsolved = incident_report({**incident, "finding": None, "diagnosed_at": None}, [], [], None)
+    assert "No harness found the cause. The symptoms cleared without a confirmed fix." in unsolved

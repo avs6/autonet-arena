@@ -48,12 +48,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
 - **Where:** the proposal event in `anl4/runtime.py`; the webhook URL in `anl4/config.py` settings (not an environment variable).
 - **Done when:** an L3 proposal posts once, and a decision in the console updates or closes the message.
 
-### R13. Root-cause report export (S)
-- **Why:** a closed incident should leave a document behind.
-- **What:** a Markdown and PDF report per incident: timeline, evidence, finding, the action taken, verification, and time to diagnose and fix.
-- **Where:** a route in `anl4/api/incidents.py` and a button on the incident page.
-- **Done when:** a resolved incident exports a report that reads correctly without the console.
-
 ## Done
 
 These items came out of the reviews after plan-v4 and are already in the console:
@@ -72,6 +66,7 @@ These items came out of the reviews after plan-v4 and are already in the console
 - R7, protocol ladder: the Signalling tab of an incident shows the messages between UE, gNodeB, AMF, SMF and UPF, read from their logs, with failed and unanswered ones marked.
 - R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
 - R1, alarm event hub: systems register at the TMF642 `/hub` endpoint and get an HTTP POST when an alarm is raised, cleared or acknowledged. **Settings → TM Forum** lists them with their last delivery.
+- R13, root-cause report: the Report tab of a finished incident gives the cause, evidence, fix and timeline, to download as Markdown or save as PDF from the browser's print dialog.
 - R9, harness leaderboard: **Run a match** on the Harnesses page runs the same faults once per harness, each working alone, and ranks them by accuracy, verified fixes, speed and tool calls, with accuracy per fault.
 - R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.
 - R10, show wall attract mode: an idle wall runs storylines at L4 until somebody clicks or presses a key. It is off until you set the idle minutes in **Settings → Model and autonomy**.

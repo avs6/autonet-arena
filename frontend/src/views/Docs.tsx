@@ -69,6 +69,10 @@ function render(markdown: string): ReactNode[] {
   return out;
 }
 
+export function Markdown({ text }: { text: string }) {
+  return <article className="doc">{render(text).map((node, k) => <Fragment key={k}>{node}</Fragment>)}</article>;
+}
+
 export default function DocPage({ doc }: { doc: keyof typeof DOCS }) {
-  return <article className="doc">{render(DOCS[doc]).map((node, k) => <Fragment key={k}>{node}</Fragment>)}</article>;
+  return <Markdown text={DOCS[doc]} />;
 }

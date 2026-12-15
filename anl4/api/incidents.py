@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from anl4.api.security import require
+from anl4.incidents.report import incident_report
 
 router = APIRouter(prefix="/api")
 
@@ -56,6 +57,15 @@ def ladder(incident_id: str, request: Request):
     if item is None:
         raise HTTPException(404, "No such incident")
     return runtime.ladder(item)
+
+
+@router.get("/incidents/{incident_id}/report")
+def report(incident_id: str, request: Request):
+    """The root-cause report of a finished incident, as Markdown."""
+    item = incident(incident_id, request)
+    if item["status"] == "open":
+        raise HTTPException(409, "The report is available when the incident is resolved.")
+    return {"markdown": incident_report(item, item["proposal_details"], item["harness_runs"], _rt(request).topology())}
 
 
 @router.post("/incidents/{incident_id}/close")

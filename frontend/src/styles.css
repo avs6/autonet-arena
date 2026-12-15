@@ -545,3 +545,14 @@ button.primary.big { font-size: 1rem; padding: .6rem 1.3rem; min-height: 2.6rem;
 .match-form > label { display: grid; gap: .3rem; font-size: .78rem; } .match-form input[type="number"] { width: 6rem; } .match-form p { flex-basis: 100%; margin: 0; font-size: .78rem; }
 .match-live { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0 0 .8rem; } .match-live button { margin-left: auto; }
 .board tbody th { text-transform: none; letter-spacing: normal; font-size: inherit; color: var(--text-1); } .board code { text-transform: none; }
+
+/* Root-cause report on an incident, and the same report on paper */
+.report-actions { display: flex; gap: .6rem; margin: .8rem 0; }
+.incident-report { overflow-x: auto; } .incident-report td { overflow-wrap: anywhere; }
+@media print {
+  body:has(.incident-report) { background: #fff; }
+  body:has(.incident-report) *:not(:has(.incident-report)):not(.incident-report):not(.incident-report *) { display: none !important; }
+  body:has(.incident-report) *:has(.incident-report) { display: block !important; position: static !important; height: auto !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; box-shadow: none !important; }
+  .incident-report { overflow: visible; } .incident-report * { color: #111 !important; background: none !important; border-color: #bbb !important; box-shadow: none !important; }
+  .incident-report .doc { max-width: none; } .incident-report tr { break-inside: avoid; } .incident-report h2 { break-after: avoid; }
+}

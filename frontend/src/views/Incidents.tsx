@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import IncidentReport from "../components/IncidentReport";
 import Ladder from "../components/Ladder";
 import Replay, { useReplay } from "../components/Replay";
 import { ago, api, useEntity, useLive } from "../store";
@@ -114,8 +115,9 @@ export default function Incidents({ param }: { param?: string }) {
     if (current) api(`/api/incidents/${current}`).then(setDetail).catch(() => setDetail(null));
   }, [current, row?.updated_at, row?.status, data?.proposals.filter((p) => p.incident_id === current).map((p) => p.state).join()]);
   const replay = useReplay(detail);
-  const [signalling, setSignalling] = useState(false);
+  const [tab, setTab] = useState<"timeline" | "signalling" | "report">("timeline");
   const finished = detail && detail.status !== "open";
+  const view = tab === "report" && !finished ? "timeline" : tab;
   return (
     <div className="incidents">
       <aside className="incident-list">
@@ -136,10 +138,14 @@ export default function Incidents({ param }: { param?: string }) {
             {finished ? <Replay detail={detail} replay={replay} describe={describe} />
               : <p className="muted">Replay is available when the incident is resolved.</p>}
             <div className="view-switch" role="tablist" aria-label="Incident view">
-              <button role="tab" aria-selected={!signalling} className={!signalling ? "on" : ""} onClick={() => setSignalling(false)}>Timeline</button>
-              <button role="tab" aria-selected={signalling} className={signalling ? "on" : ""} onClick={() => setSignalling(true)}>Signalling</button>
+              {(["timeline", "signalling", "report"] as const).map((key) => (
+                <button key={key} role="tab" aria-selected={view === key} className={view === key ? "on" : ""} disabled={key === "report" && !finished}
+                        title={key === "report" && !finished ? "The report is available when the incident is resolved" : undefined}
+                        onClick={() => setTab(key)}>{{ timeline: "Timeline", signalling: "Signalling", report: "Report" }[key]}</button>
+              ))}
             </div>
-            {signalling ? <Ladder incidentId={detail.id} open={detail.status === "open"} /> : <ol>
+            {view === "report" ? <IncidentReport incidentId={detail.id} version={detail.updated_at} />
+              : view === "signalling" ? <Ladder incidentId={detail.id} open={detail.status === "open"} /> : <ol>
               {detail.timeline.map((event: any, index: number) => (
                 <li key={index} className={`${KIND_CLASS[event.kind] ?? ""} ${finished ? "seekable" : ""}`}
                     data-replay={!finished || !replay.started ? undefined : index === replay.count - 1 ? "now" : index >= replay.count ? "ahead" : undefined}
