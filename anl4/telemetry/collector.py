@@ -88,17 +88,29 @@ class Collector:
                 return upf.id, cached[1]
             container = containers[key]
             cran = topology.get(upf.parent)
-            routes = lab.execute(container, ["ip", "route"], check=False)
-            metrics = lab.execute(container, ["curl", "-fsS", "--max-time", "2",
-                                              f"http://{upf.attrs['pfcp_ip']}:9090/metrics"], check=False)
+
+            def read(*argv):
+                try:
+                    return lab.execute(container, list(argv))
+                except Exception:  # noqa: BLE001 - a failed read is no evidence of a fault
+                    return ""
+
+            routes = read("ip", "route")
+            metrics = read("curl", "-fsS", "--max-time", "2", f"http://{upf.attrs['pfcp_ip']}:9090/metrics")
             peers = sessions = None
             for line in metrics.splitlines():
                 if line.startswith("pfcp_peers_active "):
                     peers = int(float(line.split()[-1]))
                 if line.startswith("fivegs_upffunction_upf_sessionnbr "):
                     sessions = int(float(line.split()[-1]))
-            data = {"route_ok": cran.attrs["edge"] in routes, "pfcp_peers": peers, "sessions": sessions}
-            self._upf[upf.id] = (time.monotonic(), data)
+            # A UPF always has some routes, so an empty answer means unknown, not a missing route.
+            data = {"route_ok": cran.attrs["edge"] in routes if routes.strip() else None,
+                    "pfcp_peers": peers, "sessions": sessions}
+            # Keep good readings only: a repeated bad one would count as several samples to the detectors.
+            if data["route_ok"] and peers:
+                self._upf[upf.id] = (time.monotonic(), data)
+            else:
+                self._upf.pop(upf.id, None)
             return upf.id, data
 
         jobs = ([(gnb_signal, gnb) for gnb in topology.of_kind("gnb")]
@@ -139,7 +151,7 @@ class Collector:
                     break
         except Exception:  # noqa: BLE001 - log read failure is just no evidence
             pass
-        status = ("healthy" if len(healthy) == expected else "degraded" if healthy else "down")
+        status = ("unknown" if sample is None else "healthy" if len(healthy) == expected else "degraded" if healthy else "down")
         return {"as_of": at, "running": True, "expected": expected, "healthy": len(healthy),
                 "tunnels": len(probes), "probes": probes, "status": status,
                 "latency_ms": round(statistics.median(latencies)) if latencies else None,

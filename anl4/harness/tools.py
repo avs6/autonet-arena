@@ -197,6 +197,8 @@ class Tools:
             raise ValueError("routes needs a upf, router, edge or gnb id")
         with self.lab_factory() as lab:
             text = lab.execute(lab.get(entity.attrs["container"]), ["ip", "route"])
+        if not text.strip():
+            raise RuntimeError("the route table could not be read")
         return {"entity": entity.id, "routes": text.strip().splitlines()}
 
     def ping(self, params):

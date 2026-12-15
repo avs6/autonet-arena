@@ -1,9 +1,12 @@
+from types import SimpleNamespace
+
 import pytest
 
 from anl4.detection import correlator as correlation
 from anl4.detection.correlator import Correlator
 from anl4.detection.detectors import evaluate
 from anl4.incidents.store import IncidentStore
+from anl4.telemetry.collector import Collector
 from anl4.topology.generator import expand, load_spec
 
 UES = "cran-1-gnb-1-ues"
@@ -57,3 +60,18 @@ def test_unrelated_crans_open_separate_incidents_and_resolve_when_quiet(topology
     monkeypatch.setattr(correlation, "RESOLVE_AFTER_S", 0)
     correlator.update(topology, {})
     assert not correlator.store.open()
+
+
+def test_one_bad_upf_read_is_unknown_and_never_repeated_as_a_missing_route(topology):
+    upf = topology.of_kind("upf")[0]
+    good = f"{topology.get(upf.parent).attrs['edge']} via 10.0.0.1 dev eth1"
+    lab = SimpleNamespace(containers=lambda: {upf.attrs["container"]: SimpleNamespace(status="running")},
+                          execute=lambda container, argv: "pfcp_peers_active 1" if argv[0] == "curl" else answers.pop(0))
+    only_upf = SimpleNamespace(get=topology.get, of_kind=lambda *kinds: [upf] if "upf" in kinds else [])
+    collector = Collector()
+    for bad, expected in (("", None), ("cut short", False)):
+        answers = [bad, good]
+        samples = [collector.collect(lab, only_upf) for _ in range(3)]
+        assert [sample[upf.id]["route_ok"] for sample in samples] == [expected, True, True]
+        assert not evaluate({upf.id: "upf"}, samples)
+        collector = Collector()

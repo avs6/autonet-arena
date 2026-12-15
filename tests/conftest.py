@@ -11,6 +11,7 @@ def runtime(tmp_path, monkeypatch):
     from anl4.runtime import Runtime
     from anl4.topology.generator import expand, load_spec
     runtime = Runtime(start_loops=False)
+    runtime.settings.harnesses_on_open = []  # a harness run would reach for the real lab
     runtime.topologies.set_current(runtime.topologies.save(expand(load_spec("laptop-3cran"))))
     return runtime
 

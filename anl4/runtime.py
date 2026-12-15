@@ -51,7 +51,8 @@ def now_iso() -> str:
 
 class Runtime:
     def __init__(self, *, start_loops: bool = True, base_url: str = "http://127.0.0.1:8184"):
-        CONFIG.runtime_dir.mkdir(parents=True, exist_ok=True)
+        self.runtime_dir = CONFIG.runtime_dir  # kept, so a late thread still writes where this runtime began
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
         self.base_url = base_url
         self.settings: OperatorSettings = load_settings()
         self.topologies = TopologyStore()
@@ -65,7 +66,7 @@ class Runtime:
                                      on_resolve=self._keep_ladder if start_loops else lambda incident: None)
         self.faults = FaultEngine(Lab, self.topology, on_change=self.touch)
         self.registry = HarnessRegistry()
-        self.users = UserStore(CONFIG.runtime_dir / "users.json")
+        self.users = UserStore(self.runtime_dir / "users.json")
         self.harness_runs: list[dict] = self._load_json("harness-runs.json", [])
         self.policy = Policy(level=self.settings.autonomy_level, two_person=self.settings.two_person)
         self.executor = Executor(build_actions(Lab, self.topology), self.policy,
@@ -83,11 +84,11 @@ class Runtime:
 
     # ---- small helpers -----------------------------------------------------------------
     def _load_json(self, name: str, default):
-        path = CONFIG.runtime_dir / name
+        path = self.runtime_dir / name
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
     def _save_json(self, name: str, data):
-        path = CONFIG.runtime_dir / name
+        path = self.runtime_dir / name
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(data), encoding="utf-8")
         pending.replace(path)
@@ -184,7 +185,7 @@ class Runtime:
     def _keep_ladder(self, incident: Incident):
         """Container logs do not outlive a redeploy, so keep the messages once the incident is over."""
         def keep():
-            folder = CONFIG.runtime_dir / "ladders"
+            folder = self.runtime_dir / "ladders"
             folder.mkdir(exist_ok=True)
             self._save_json(f"ladders/{incident.id}.json", build_ladder(Lab, self.topology(), incident))
             for old in sorted(folder.glob("*.json"), key=lambda path: path.stat().st_mtime)[:-KEEP_LADDERS]:
