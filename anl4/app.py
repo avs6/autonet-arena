@@ -20,6 +20,7 @@ DIST = ROOT / "frontend" / "dist"
 def create_app(runtime: Runtime | None = None, port: int = 8184) -> FastAPI:
     app = FastAPI(title="ANL4 operator console", version="4")
     app.state.runtime = runtime or Runtime(base_url=f"http://127.0.0.1:{port}")
+    tmf.start_hub(app.state.runtime)
     for module in (topology, faults, incidents, harness, admin, live, show, tmf):
         app.include_router(module.router)
 

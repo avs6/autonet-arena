@@ -16,27 +16,6 @@ guidelines (`fields`, `offset`/`limit` with count headers, attribute filtering, 
 specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CTK passes, say
 "built on TM Forum Open APIs", not "TM Forum compliant" or "certified".
 
-### R1. TMF688 event hub for alarms (M)
-- **Why:** an OSS should subscribe to alarms instead of polling. This is the biggest gap in the TM Forum story.
-- **What:**
-  - `POST /tmf-api/alarmManagement/v4/hub` registers a listener `{callback, query}`; `DELETE …/hub/{id}` removes it.
-  - Send `AlarmCreateEvent`, `AlarmAttributeValueChangeEvent` and `AlarmClearedEvent` when symptoms are raised or cleared.
-  - Retry with backoff and record each delivery.
-- **Where:**
-  - `anl4/api/tmf.py` for the routes;
-  - the place where `anl4/runtime.py` records symptom changes, for the events;
-  - listeners stored in `runtime/tmf-hubs.json`.
-- **Done when:** a listener registered with `query=state=raised` receives one create event per new symptom, and **Settings → TM Forum** shows the registered listeners and their last delivery.
-
-### R2. TMF642 acknowledge and clear (S)
-- **Why:** NOC tools acknowledge alarms; the alarm list today is read-only.
-- **What:**
-  - `PATCH /alarm/{id}` with `ackState`, `ackUserId`, `ackSystemId`.
-  - The `ackalarms` and `clearalarms` task resources.
-  - Acknowledgement is stored by the console and never changes incident logic.
-- **Where:** `anl4/api/tmf.py`, with acknowledgements kept in the incident store next to the symptom.
-- **Done when:** an acknowledged alarm reads back `ackState: acknowledged` with the user and time, and the incident timeline records who acknowledged it.
-
 ### R3. TMF621 trouble tickets for incidents (M)
 - **Why:** service desks work in tickets. One ticket per incident links the OSS view to the console.
 - **What:**
@@ -117,7 +96,9 @@ These items came out of the reviews after plan-v4 and are already in the console
 - The Harnesses page was rebuilt: harness cards and recent investigations with each harness's verdict side by side.
 - The vertical live incident feed, and the approval banner on the show wall.
 - The harness registration guide and the API reference are in Settings.
+- R2, acknowledge and clear: `PATCH /alarm/{id}` and the TMF642 `ackAlarms` and `clearAlarms` tasks. The incident timeline records who did it, and the incident itself still follows telemetry only.
 - R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
+- R1, alarm event hub: systems register at the TMF642 `/hub` endpoint and get an HTTP POST when an alarm is raised, cleared or acknowledged. **Settings → TM Forum** lists them with their last delivery.
 - R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.
 - R10, show wall attract mode: an idle wall runs storylines at L4 until somebody clicks or presses a key. It is off until you set the idle minutes in **Settings → Model and autonomy**.
 - The console fills wide screens instead of leaving the right side empty.

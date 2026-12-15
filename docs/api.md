@@ -148,9 +148,35 @@ Every list endpoint supports `?fields=a,b` (attribute selection; `id`, `href`, `
 | GET | `/tmf-api/resourceInventoryManagement/v4/resource/{id}` | – | TMF639: one resource. |
 | GET | `/tmf-api/alarmManagement/v4/alarm` | – | TMF642: incident symptoms as alarms. Filter with `?state=raised` or `?state=cleared`. |
 | GET | `/tmf-api/alarmManagement/v4/alarm/{id}` | – | TMF642: one alarm. |
+| PATCH | `/tmf-api/alarmManagement/v4/alarm/{id}` | operator | TMF642: acknowledges an alarm, `{"ackState": "acknowledged", "ackUserId": "…", "ackSystemId": "…"}`, or takes it back with `unacknowledged`. |
+| POST | `/tmf-api/alarmManagement/v4/ackAlarms` | operator | TMF642: acknowledges every alarm that fits `alarmPattern`. See [Acknowledging and clearing](#acknowledging-and-clearing). |
+| POST | `/tmf-api/alarmManagement/v4/clearAlarms` | operator | TMF642: clears every alarm that fits `alarmPattern`. |
+| GET | `/tmf-api/alarmManagement/v4/hub` | operator | TMF642: registered event listeners, each with its latest 20 deliveries. |
+| POST | `/tmf-api/alarmManagement/v4/hub` | operator | TMF642: registers a listener, `{"callback": "http://…", "query": "state=raised"}`. See [Alarm events](#alarm-events). |
+| DELETE | `/tmf-api/alarmManagement/v4/hub/{id}` | operator | TMF642: removes a listener. |
 | GET | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | – | TMF652: network builds as resource orders. |
 | GET | `/tmf-api/resourceOrderManagement/v4/resourceOrder/{id}` | – | TMF652: one order, including one still in progress. |
 | POST | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | operator | TMF652: deploys a topology. `resourceOrderItem[0].resource.resourceCharacteristic` must hold `{"name": "spec", "value": <spec>}`. |
+
+### Acknowledging and clearing
+
+`alarmPattern` is a list. An alarm fits when it has every attribute of at least one entry, so `[{"id": "…"}]` names one alarm and `[{"state": "raised", "alarmedObject": {"id": "cran-1-upf"}}]` takes all raised alarms on one UPF. An empty entry is refused, because it would fit every alarm. The answer lists the alarms in `ackedAlarm` or `clearedAlarm`; the task itself is not kept.
+
+`ackUserId` / `clearUserId` default to whoever signed in, and the console sets the times. The incident timeline records each change, including who signed in when the request names somebody else. `ackTime` on an alarm is our addition to TMF642.
+
+Neither one changes an incident. A cleared alarm stays cleared while its symptom goes on, but the incident stays open until telemetry shows the symptom is gone. If the symptom stops and comes back, the alarm is raised again and unacknowledged.
+
+### Alarm events
+
+Each listener gets an HTTP POST of `{eventId, eventTime, eventType, correlationId, domain, title, event: {alarm}}` at its callback URL. `alarm` is the TMF642 alarm and `correlationId` is the incident id.
+
+| `eventType` | Sent when |
+|---|---|
+| `AlarmCreateEvent` | Telemetry raises a new symptom. |
+| `AlarmStateChangeEvent` | The symptom stops, a person clears the alarm, or a cleared symptom comes back while its incident is still open. |
+| `AlarmAttributeValueChangeEvent` | The alarm is acknowledged or unacknowledged. A change of `specificProblem` text alone sends nothing. |
+
+`query` filters on alarm attributes as list endpoints do, also takes `eventType=…`, and an empty query means every event. With `state=raised` a listener is not told when alarms clear. Any 2xx answer counts as delivered. Anything else is tried five times, waiting 1, 2, 4 and 8 seconds in between. Redirects are not followed. Listeners survive a console restart, but events still waiting to be sent do not.
 
 ## Common recipes
 

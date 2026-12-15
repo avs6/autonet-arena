@@ -56,7 +56,8 @@ class Runtime:
         self.incidents = IncidentStore()
         self.version = 0  # bumps whenever anything the UI shows changes
         self.changed = threading.Condition()
-        self.correlator = Correlator(self.incidents, on_open=self._incident_opened)
+        self.correlator = Correlator(self.incidents, on_open=self._incident_opened,
+                                     on_symptom=lambda *change: self.on_symptom(*change))
         self.faults = FaultEngine(Lab, self.topology, on_change=self.touch)
         self.registry = HarnessRegistry()
         self.users = UserStore(CONFIG.runtime_dir / "users.json")
@@ -166,6 +167,29 @@ class Runtime:
                 if SEVERITY.get(status, 0) > SEVERITY.get(parent.get("status"), 0):
                     parent["status"] = "degraded" if status in {"down", "degraded"} else status
         return result
+
+    def on_symptom(self, incident: Incident, symptom, state: str):
+        """A symptom is new, returned or cleared. The console replaces this with the alarm event hub."""
+
+    def mark_alarm(self, incident: Incident, symptom, change: str, user: str, system: str, by: str) -> bool:
+        """A person acknowledges, unacknowledges or clears an alarm. False if it already was. `by` is who
+        signed in, kept when the calling system names someone else as `user`."""
+        with self.incidents.lock:
+            done = {"acknowledged": symptom.ack is not None, "unacknowledged": symptom.ack is None,
+                    "cleared_by_person": symptom.cleared is not None or not symptom.active}[change]
+            if done:
+                return False
+            mark = {"user": user, "system": system, "at": now_iso()}
+            if change == "cleared_by_person":
+                symptom.cleared = mark
+            else:
+                symptom.ack = mark if change == "acknowledged" else None
+            incident.event("alarm", type=symptom.type, entity_id=symptom.entity_id, state=change, user=user,
+                           system=system, **({"by": by} if by != user else {}))
+            self.incidents.save()
+            self.on_symptom(incident, symptom, change)
+        self.touch()
+        return True
 
     # ---- incidents and harnesses -------------------------------------------------------
     def _incident_opened(self, incident: Incident):

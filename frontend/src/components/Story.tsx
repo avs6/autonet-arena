@@ -202,6 +202,7 @@ function feedText(e: any, name: (id?: string) => string): string {
   const args = (params: any) => Object.values(params ?? {}).map((v) => name(String(v))).join(", ");
   switch (e.kind) {
     case "opened": return `Telemetry opened the incident at ${name(e.scope)}`;
+    case "alarm": return `${e.user} ${e.state === "cleared_by_person" ? "cleared" : e.state} the ${String(e.type ?? "").replace(/_/g, " ")} alarm on ${name(e.entity_id)}`;
     case "symptom": return `${String(e.type ?? "").replace(/_/g, " ")} on ${name(e.entity_id ?? e.entity)} · ${e.state ?? ""}`;
     case "harness_started": return `${e.harness} harness started investigating`;
     case "tool": return `${e.harness ?? "agent"} called ${e.tool}(${args(e.params)}) → ${e.status}`;

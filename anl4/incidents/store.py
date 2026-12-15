@@ -25,6 +25,10 @@ class Symptom:
     detail: str = ""
     count: int = 1
     active: bool = True
+    # Set by a person through TMF642 as {user, system, at}. Only the alarm view reads them: an incident
+    # resolves from `active`, which only telemetry changes.
+    ack: dict | None = None
+    cleared: dict | None = None
 
     @property
     def key(self) -> tuple[str, str]:

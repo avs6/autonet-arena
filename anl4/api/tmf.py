@@ -1,7 +1,7 @@
 """A TM Forum Open API view of the same state: TMF639 resources, TMF642 alarms, TMF652 orders.
 
 Resources are topology entities with their live status; alarms are incident symptoms; a
-resource order applies a topology spec. Nothing here has state of its own.
+resource order applies a topology spec. Only the alarm event hub (tmf_hub.py) has state of its own.
 
 List endpoints follow the TMF630 REST guidelines: `fields=` attribute selection, `offset` /
 `limit` paging with X-Total-Count and X-Result-Count (206 when the page is partial), and
@@ -11,9 +11,12 @@ Errors use the TMF630 error body {code, reason, message, status}.
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from anl4.api.security import require
+from anl4.api.tmf_hub import AlarmHub, now_iso
 from anl4.topology.models import TopologySpec
 
 router = APIRouter(prefix="/tmf-api")
@@ -27,7 +30,8 @@ ALWAYS = ("id", "href", "@type")
 APIS = [
     {"id": "TMF639", "name": "Resource Inventory Management", "version": "4.0", "basePath": RIM,
      "resources": ["resource"]},
-    {"id": "TMF642", "name": "Alarm Management", "version": "4.0", "basePath": ALARM, "resources": ["alarm"]},
+    {"id": "TMF642", "name": "Alarm Management", "version": "4.0", "basePath": ALARM,
+     "resources": ["alarm", "ackAlarms", "clearAlarms", "hub"]},
     {"id": "TMF652", "name": "Resource Order Management", "version": "4.0", "basePath": ORDER,
      "resources": ["resourceOrder"]},
 ]
@@ -132,23 +136,35 @@ def resource(resource_id: str, request: Request):
     return _resource(topology.get(resource_id), runtime.entity_status().get(resource_id, {}), _base(request))
 
 
+def alarm_body(incident, symptom, base: str) -> dict:
+    alarm_id = f"{incident.id}:{symptom.type}:{symptom.entity_id}"
+    raised, ack, cleared = symptom.active and not symptom.cleared, symptom.ack, symptom.cleared
+    body = {"id": alarm_id, "href": f"{base}{ALARM}/alarm/{alarm_id}", "@type": "Alarm",
+            "sourceSystemId": SOURCE_SYSTEM, "alarmType": "qualityOfServiceAlarm",
+            "probableCause": symptom.type, "specificProblem": symptom.detail,
+            "perceivedSeverity": "critical" if raised else "cleared",
+            "state": "raised" if raised else "cleared",
+            "alarmRaisedTime": symptom.first_seen,
+            "alarmChangedTime": max([symptom.last_seen] + [mark["at"] for mark in (ack, cleared) if mark]),
+            "alarmClearedTime": None if raised else cleared["at"] if cleared else symptom.last_seen,
+            "alarmedObject": {"id": symptom.entity_id, "href": f"{base}{RIM}/resource/{symptom.entity_id}",
+                              "@referredType": "Resource"},
+            "isRootCause": False, "correlatedAlarm": [], "parentAlarm": [],
+            "ackState": "acknowledged" if ack else "unacknowledged", "externalAlarmId": incident.id}
+    if ack:
+        body |= {"ackUserId": ack["user"], "ackSystemId": ack["system"], "ackTime": ack["at"]}
+    if cleared:
+        body |= {"clearUserId": cleared["user"], "clearSystemId": cleared["system"]}
+    return body
+
+
+def _symptoms(runtime) -> list[tuple]:
+    """(incident, symptom) behind each alarm, for the newest 200 incidents."""
+    return [(incident, symptom) for incident in runtime.incidents.list()[:200] for symptom in incident.symptoms]
+
+
 def _alarms(runtime, base: str) -> list[dict]:
-    rows = []
-    for incident in runtime.incidents.list()[-200:]:
-        for symptom in incident.symptoms:
-            alarm_id = f"{incident.id}:{symptom.key}"
-            rows.append({"id": alarm_id, "href": f"{base}{ALARM}/alarm/{alarm_id}", "@type": "Alarm",
-                         "sourceSystemId": SOURCE_SYSTEM, "alarmType": "qualityOfServiceAlarm",
-                         "probableCause": symptom.type, "specificProblem": symptom.detail,
-                         "perceivedSeverity": "critical" if symptom.active else "cleared",
-                         "state": "raised" if symptom.active else "cleared",
-                         "alarmRaisedTime": symptom.first_seen, "alarmChangedTime": symptom.last_seen,
-                         "alarmClearedTime": None if symptom.active else symptom.last_seen,
-                         "alarmedObject": {"id": symptom.entity_id, "href": f"{base}{RIM}/resource/{symptom.entity_id}",
-                                           "@referredType": "Resource"},
-                         "isRootCause": False, "correlatedAlarm": [], "parentAlarm": [], "ackState": "unacknowledged",
-                         "externalAlarmId": incident.id})
-    return rows
+    return [alarm_body(incident, symptom, base) for incident, symptom in _symptoms(runtime)]
 
 
 @router.get(ALARM + "/alarm")
@@ -162,6 +178,102 @@ def alarm(alarm_id: str, request: Request):
     if found is None:
         raise HTTPException(404, f"No alarm with id {alarm_id}")
     return found
+
+
+def _actor(body: dict, prefix: str, user: dict) -> tuple[str, str, str]:
+    """(user, system, who signed in). The calling system may name its own user; default is who signed in."""
+    named, system = body.get(f"{prefix}UserId") or user["name"], body.get(f"{prefix}SystemId") or SOURCE_SYSTEM
+    if not isinstance(named, str) or not isinstance(system, str):
+        raise HTTPException(400, f"{prefix}UserId and {prefix}SystemId must be strings")
+    return named, system, user["name"]
+
+
+@router.patch(ALARM + "/alarm/{alarm_id}")
+def acknowledge(alarm_id: str, body: dict, request: Request, user: dict = require("operator")):
+    """Only the acknowledgement can be changed here; everything else in an alarm comes from telemetry."""
+    other = {key for key in body if not key.startswith("@")} - {"ackState", "ackUserId", "ackSystemId"}
+    if other:
+        raise HTTPException(400, f"Cannot change {', '.join(sorted(other))}; only ackState, ackUserId and ackSystemId")
+    if body.get("ackState") not in ("acknowledged", "unacknowledged"):
+        raise HTTPException(400, "ackState must be acknowledged or unacknowledged")
+    runtime, base = _rt(request), _base(request)
+    for incident, symptom in _symptoms(runtime):
+        if alarm_body(incident, symptom, base)["id"] == alarm_id:
+            runtime.mark_alarm(incident, symptom, body["ackState"], *_actor(body, "ack", user))
+            return alarm_body(incident, symptom, base)
+    raise HTTPException(404, f"No alarm with id {alarm_id}")
+
+
+def _matches(pattern: dict, alarm: dict) -> bool:
+    """Every attribute in the pattern has the same value in the alarm."""
+    return all(_matches(value, alarm[key]) if isinstance(value, dict) and isinstance(alarm.get(key), dict)
+               else alarm.get(key) == value for key, value in pattern.items())
+
+
+def _alarm_task(body: dict, request: Request, user: dict, prefix: str, change: str) -> dict:
+    """Apply a change to each alarm that fits any of the patterns. An empty pattern would fit them all."""
+    patterns = body.get("alarmPattern")
+    if not isinstance(patterns, list) or not patterns or not all(isinstance(p, dict) and p for p in patterns):
+        raise HTTPException(400, 'alarmPattern must list at least one alarm to match, such as {"id": "…"}')
+    runtime, base = _rt(request), _base(request)
+    actor = _actor(body, prefix, user)
+    found = [(incident, symptom) for incident, symptom in _symptoms(runtime)
+             if any(_matches(pattern, alarm_body(incident, symptom, base)) for pattern in patterns)]
+    for incident, symptom in found:
+        runtime.mark_alarm(incident, symptom, change, *actor)
+    return {"id": uuid4().hex, "state": "done", f"{prefix}UserId": actor[0], f"{prefix}SystemId": actor[1],
+            "alarmPattern": patterns,
+            f"{prefix}edAlarm": [{"id": item["id"], "href": item["href"], "@referredType": "Alarm"}
+                                 for item in (alarm_body(*pair, base) for pair in found)]}
+
+
+@router.post(ALARM + "/ackAlarms", status_code=201)
+def ack_alarms(body: dict, request: Request, user: dict = require("operator")):
+    return {"@type": "AckAlarms", "ackTime": now_iso(), **_alarm_task(body, request, user, "ack", "acknowledged")}
+
+
+@router.post(ALARM + "/clearAlarms", status_code=201)
+def clear_alarms(body: dict, request: Request, user: dict = require("operator")):
+    """Clears the alarms only. Their incidents stay open until telemetry shows the symptoms are gone."""
+    return {"@type": "ClearAlarms", "alarmClearedTime": now_iso(),
+            **_alarm_task(body, request, user, "clear", "cleared_by_person")}
+
+
+def start_hub(runtime):
+    """Send every symptom change the correlator sees to the registered alarm listeners."""
+    runtime.alarm_hub = AlarmHub(alarm_body, select)
+    runtime.on_symptom = runtime.alarm_hub.publish
+
+
+def _listener(request: Request, item: dict) -> dict:
+    return {"id": item["id"], "href": f"{_base(request)}{ALARM}/hub/{item['id']}", "@type": "Hub",
+            "callback": item["callback"], "query": item["query"], "registeredAt": item["registered_at"],
+            "deliveries": item["deliveries"]}
+
+
+@router.get(ALARM + "/hub")
+def listeners(request: Request, user: dict = require("operator")):
+    """Registered listeners with their latest deliveries. Callbacks can hold secrets, so operators only."""
+    return [_listener(request, item) for item in _rt(request).alarm_hub.list()]
+
+
+@router.post(ALARM + "/hub", status_code=201)
+def register_listener(body: dict, request: Request, user: dict = require("operator")):
+    callback, query = body.get("callback"), body.get("query") or ""
+    if not isinstance(callback, str) or not isinstance(query, str):
+        raise HTTPException(400, "callback must be a URL and query a string")
+    try:
+        return _listener(request, _rt(request).alarm_hub.register(callback.strip(), query.strip(), _base(request)))
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    except FileExistsError as error:
+        raise HTTPException(409, str(error))
+
+
+@router.delete(ALARM + "/hub/{listener_id}", status_code=204)
+def remove_listener(listener_id: str, request: Request, user: dict = require("operator")):
+    if not _rt(request).alarm_hub.remove(listener_id):
+        raise HTTPException(404, f"No listener with id {listener_id}")
 
 
 def _orders(request: Request) -> list[dict]:

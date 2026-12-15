@@ -107,7 +107,7 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: un
   const text = await response.text();
   const body = text ? JSON.parse(text) : null;
   if (!response.ok) {
-    const detail = typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail ?? body);
+    const detail = typeof body?.detail === "string" ? body.detail : body?.message ?? JSON.stringify(body?.detail ?? body) /* TMF errors use message */;
     toast(detail || `${response.status}`, true);
     throw new Error(detail);
   }

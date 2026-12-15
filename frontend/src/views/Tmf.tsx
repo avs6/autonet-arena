@@ -1,5 +1,6 @@
 // TM Forum Open APIs: what ANL4 exposes, and conformance checks that run in the browser against the live endpoints.
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
+import { ago, api as call } from "../store";
 
 type Result = { name: string; state: "pass" | "fail" | "skip"; detail: string };
 type Api = { id: string; name: string; version: string; path: string; resource: string; maps: string; filter: [string, string];
@@ -74,6 +75,48 @@ async function conformance(api: Api): Promise<{ results: Result[]; items: any[] 
   return { results, items };
 }
 
+const HUB = "/tmf-api/alarmManagement/v4/hub";
+type Delivery = { event_id: string; event_type: string; title: string; at: string; state: "delivered" | "retrying" | "failed" | "dropped"; attempts: number; detail: string };
+type Listener = { id: string; callback: string; query: string; registeredAt: string; deliveries: Delivery[] };
+
+function Listeners() {
+  const [items, setItems] = useState<Listener[] | null>(null);
+  const [callback, setCallback] = useState("");
+  const [query, setQuery] = useState("state=raised");
+  const load = () => get(HUB).then((r) => (r.ok ? r.json() : [])).then(setItems).catch(() => {});
+  useEffect(() => { load(); const timer = setInterval(load, 3000); return () => clearInterval(timer); }, []);
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    call(HUB, { method: "POST", json: { callback, query } }).then(() => { setCallback(""); load(); }).catch(() => {});
+  };
+  return (
+    <section className="tmf-guidelines tmf-hub">
+      <h3>Alarm event listeners</h3>
+      <p className="muted">A registered system gets an HTTP POST when an alarm is raised, cleared or acknowledged, so it does not have to poll TMF642.
+        Failed deliveries are tried five times.</p>
+      <form onSubmit={add}>
+        <label>Callback URL<input type="url" required value={callback} onChange={(e) => setCallback(e.target.value)} placeholder="http://oss.example:9000/alarms" /></label>
+        <label>Query<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="all alarm events" /></label>
+        <button className="quiet" type="submit">Register</button>
+      </form>
+      {items && !items.length && <p className="muted small">No listeners registered.</p>}
+      <ul>
+        {(items ?? []).map((item) => {
+          const last = item.deliveries[0];
+          return (
+            <li key={item.id} data-state={last?.state ?? "idle"}>
+              <div><b>{item.callback}</b><small>{item.query ? <code>?{item.query}</code> : "all alarm events"} · registered {ago(item.registeredAt)}</small></div>
+              <div><b>{last ? last.title : "Nothing sent yet"}</b>
+                {last && <small><em>{last.state}</em> · {last.detail} · attempt {last.attempts} · {ago(last.at)}</small>}</div>
+              <button className="ghost" aria-label={`Remove ${item.callback}`} onClick={() => call(`${HUB}/${item.id}`, { method: "DELETE" }).then(load).catch(() => {})}>Remove</button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default function Tmf() {
   const [runs, setRuns] = useState<Record<string, { results: Result[]; items: any[] }>>({});
   const [open, setOpen] = useState<string | null>(null);
@@ -133,6 +176,7 @@ export default function Tmf() {
           );
         })}
       </div>
+      <Listeners />
       <section className="tmf-guidelines">
         <h3>TMF630 REST guidelines in use</h3>
         <div className="tmf-rules">

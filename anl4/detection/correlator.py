@@ -24,8 +24,9 @@ def _age(iso: str) -> float:
 
 class Correlator:
     def __init__(self, store: IncidentStore, on_open=lambda incident: None,
-                 on_resolve=lambda incident: None):
+                 on_resolve=lambda incident: None, on_symptom=lambda incident, symptom, state: None):
         self.store = store
+        self.on_symptom = on_symptom  # state: new | returned | cleared
         self.on_open = on_open
         self.on_resolve = on_resolve
 
@@ -59,11 +60,15 @@ class Correlator:
                 incident = active_index.get((detector, entity_id))
                 if incident:
                     symptom = next(s for s in incident.symptoms if s.key == (detector, entity_id))
-                    if not symptom.active:
+                    returned = not symptom.active
+                    if returned:
                         symptom.active = True
+                        symptom.ack = symptom.cleared = None  # it came back, so it needs a fresh look
                         incident.event("symptom", type=detector, entity_id=entity_id, detail=detail, state="returned")
                     symptom.last_seen, symptom.detail = at, detail
                     symptom.count += 1
+                    if returned:
+                        self.on_symptom(incident, symptom, "returned")
                     changed[incident.id] = incident
                     continue
                 candidates = [item for item in open_incidents if self._joins(topology, item, entity_id)]
@@ -82,6 +87,7 @@ class Correlator:
                     incident.event("scope", previous=incident.scope, scope=scope)
                     incident.scope = scope
                 changed[incident.id] = incident
+                self.on_symptom(incident, symptom, "new")
                 if len(incident.symptoms) == 1:
                     self.on_open(incident)
             for incident in open_incidents:
@@ -89,6 +95,7 @@ class Correlator:
                     if symptom.active and symptom.key not in firing:
                         symptom.active = False
                         incident.event("symptom", type=symptom.type, entity_id=symptom.entity_id, state="cleared")
+                        self.on_symptom(incident, symptom, "cleared")
                         changed[incident.id] = incident
                 if all(not symptom.active and _age(symptom.last_seen) >= RESOLVE_AFTER_S
                        for symptom in incident.symptoms):
