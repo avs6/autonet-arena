@@ -1,6 +1,6 @@
 """Command line: python -m anl4 <command>.
 
-    serve [--port 8184] [--host 127.0.0.1]   run the console (API, live socket, UI)
+    serve [--port 8184] [--host 0.0.0.0]   run the console (API, live socket, UI)
     up <spec>                                deploy or reconcile a topology (e.g. laptop-3cran)
     plan <spec>                              show what `up` would change
     down                                     remove every lab container and network
@@ -161,7 +161,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="anl4")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve")
-    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--host", default="0.0.0.0")
     serve.add_argument("--port", type=int, default=8184)
     for name in ("up", "plan", "topology"):
         sub.add_parser(name).add_argument("spec")

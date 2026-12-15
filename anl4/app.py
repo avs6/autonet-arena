@@ -59,6 +59,6 @@ def create_app(runtime: Runtime | None = None, port: int = 8184) -> FastAPI:
     return app
 
 
-def serve(host: str = "127.0.0.1", port: int = 8184):
+def serve(host: str = "0.0.0.0", port: int = 8184):
     import uvicorn
     uvicorn.run(create_app(port=port), host=host, port=port, log_level="warning")

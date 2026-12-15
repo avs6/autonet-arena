@@ -67,7 +67,7 @@ cd frontend; npm install; npm run build
 
 ## Security
 
-The console serves loopback, plus the LAN in `ANL4_LAN_SUBNET` if set. Every write route depends on `require(role)` in `anl4/api/security.py`; `tests/test_security.py` walks all routes to check this. The console on the same machine acts as `local-operator`. Other people use bearer tokens created in Settings (roles: viewer, partner, operator, admin). The approver identity always comes from the token, never from the request body.
+The console serves this machine plus one local network: `lan_subnet` in `anl4/config.py` (`192.168.1.0/24`), or `ANL4_LAN_SUBNET` if set. Other addresses get a 403. From another device, open `http://<this machine's IP>:8184` and paste a token from **Settings → Users and tokens**; without one it can read some data but change nothing. Traffic is plain HTTP, so use it only on a network you trust. `python -m anl4 serve --host 127.0.0.1` keeps the console on this machine. Every write route depends on `require(role)` in `anl4/api/security.py`; `tests/test_security.py` walks all routes to check this. The console on the same machine acts as `local-operator`. Other people use bearer tokens created in Settings (roles: viewer, partner, operator, admin). The approver identity always comes from the token, never from the request body.
 
 ## TM Forum
 

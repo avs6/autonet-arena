@@ -29,7 +29,7 @@ class ProcessConfig(BaseModel):
     stack: str = "anl4-lab"
     runtime_dir: Path = ROOT / ".anl4-runtime" / "v4"
     topologies_dir: Path = ROOT / "topologies"
-    lan_subnet: str | None = None
+    lan_subnet: str | None = "192.168.1.0/24"  # besides loopback, who may reach the console; None for nobody
     telemetry_interval_s: float = 2.0
     limits: Limits = Field(default_factory=Limits)
 
