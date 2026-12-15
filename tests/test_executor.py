@@ -6,8 +6,8 @@ from anl4.executor.core import Action, Executor, Policy
 def make(tmp_path, *, level=3, two_person=False, verified=True, rev=None):
     applied = []
     state = {"rev": 1}
-    actions = {"restart_gnb": Action("restart_gnb", ("gnb",), True, lambda target: applied.append(target) or "ok"),
-               "reprovision_subscriber": Action("reprovision_subscriber", ("ue_block",), False,
+    actions = {"restart_gnb": Action("restart_gnb", ("gnb",), lambda target: applied.append(target) or "ok"),
+               "reprovision_subscriber": Action("reprovision_subscriber", ("ue_block",),
                                                 lambda target: applied.append(target) or "ok")}
     executor = Executor(actions, Policy(level=level, two_person=two_person),
                         kind_of={"g1": "gnb", "b1": "ue_block"}.get, current_rev=lambda: state["rev"],
@@ -27,13 +27,13 @@ def test_l3_waits_for_approval_and_two_person_needs_two_identities(tmp_path):
     assert proposal.state == "verified" and applied == ["g1"]
 
 
-def test_l4_runs_only_certified_actions_and_the_kill_switch_stops_it(tmp_path):
+def test_l4_runs_every_action_without_approval_and_the_kill_switch_stops_it(tmp_path):
     executor, applied, _ = make(tmp_path, level=4)
     assert executor.submit("inc", "restart_gnb", "g1", source="rules").state == "verified"
-    assert executor.submit("inc", "reprovision_subscriber", "b1", source="rules").state == "awaiting_approval"
+    assert executor.submit("inc", "reprovision_subscriber", "b1", source="rules").state == "verified"
     executor.policy.kill_switch = True
     assert executor.submit("inc", "restart_gnb", "g1", source="rules").state == "awaiting_approval"
-    assert applied == ["g1"]
+    assert applied == ["g1", "b1"]
 
 
 def test_preconditions_reject_a_stale_topology_or_wrong_target_kind(tmp_path):

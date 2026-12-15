@@ -60,15 +60,15 @@ def build_actions(lab_factory, topology_provider) -> dict[str, Action]:
         return f"re-provisioned {topology.get(target).attrs['count']} subscribers and re-attached them"
 
     return {
-        "restart_gnb": Action("restart_gnb", ("gnb",), True, restart_gnb,
+        "restart_gnb": Action("restart_gnb", ("gnb",), restart_gnb,
                               "Restart the gNodeB software (or power it on) and re-attach its UEs."),
-        "restart_nf": Action("restart_nf", ("nf", "upf", "edge", "router"), True, restart_nf,
+        "restart_nf": Action("restart_nf", ("nf", "upf", "edge", "router"), restart_nf,
                              "Restart a network function, UPF or edge application."),
-        "restore_route": Action("restore_route", ("upf",), True, restore,
+        "restore_route": Action("restore_route", ("upf",), restore,
                                 "Re-add the UPF's route to the C-RAN edge network."),
-        "clear_link_impairment": Action("clear_link_impairment", ("gnb", "cran", "upf", "link"), True, clear_link,
+        "clear_link_impairment": Action("clear_link_impairment", ("gnb", "cran", "upf", "link"), clear_link,
                                         "Switch the entity's transport paths to protection (removes "
                                         "filters, delay and fronthaul cuts)."),
-        "reprovision_subscriber": Action("reprovision_subscriber", ("ue_block",), False, reprovision_subscriber,
+        "reprovision_subscriber": Action("reprovision_subscriber", ("ue_block",), reprovision_subscriber,
                                          "Re-provision the UE block's subscriber records and re-attach."),
     }

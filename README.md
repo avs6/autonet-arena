@@ -50,7 +50,7 @@ cd frontend; npm install; npm run build
   - `rules` (`harness/rules.py`): a fixed procedure, used as the baseline.
   - `llm` (`harness/llm.py`): a tool-calling loop on the model set in Settings.
   - **Remote:** any HTTP endpoint that speaks the contract (`/api/contract`).
-- **Executor.** `anl4/executor/` has 5 actions. At L3 a person approves (two different people when two-person approval is on); at L4 certified actions run unless the kill switch is on. Before running, it re-checks the topology revision and the target kind. Afterwards it verifies that the incident's symptoms cleared; if they did not, the action is marked unverified and escalated.
+- **Executor.** `anl4/executor/` has 5 actions. At L3 a person approves (two different people when two-person approval is on); at L4 every action runs without approval unless the kill switch is on. Before running, it re-checks the topology revision and the target kind. Afterwards it verifies that the incident's symptoms cleared; if they did not, the action is marked unverified and escalated.
 - **Scoring.** `anl4/scoring/score.py` joins a finished run's answer key to incidents, findings and actions. It reports detected, missed, false positives, detect and diagnose times, RCA score, action correctness and MTTR, overall and per harness.
 
 ## Console

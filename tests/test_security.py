@@ -26,7 +26,7 @@ def test_writes_need_an_identity_with_the_right_role(client, runtime):
 
 
 def test_two_person_approval_needs_two_tokens_and_records_who(client, runtime):
-    runtime.executor.actions = {"restart_gnb": Action("restart_gnb", ("gnb",), True, lambda target: "ok")}
+    runtime.executor.actions = {"restart_gnb": Action("restart_gnb", ("gnb",), lambda target: "ok")}
     runtime.executor.run_async = False
     runtime.executor.verify = lambda proposal: True
     runtime.policy.two_person = True

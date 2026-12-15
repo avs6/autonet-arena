@@ -73,7 +73,7 @@ export default function Settings({ param }: { param?: string }) {
         <h3>Autonomy and harnesses</h3>
         <div className="grid">
           <label>Autonomy level <select value={settings.autonomy_level} onChange={(e) => set({ autonomy_level: +e.target.value })} disabled={!admin}>
-            <option value={3}>L3: a person approves every action</option><option value={4}>L4: certified actions run automatically</option>
+            <option value={3}>L3: a person approves every action</option><option value={4}>L4: full autonomy, every fix runs automatically</option>
           </select></label>
           <label><input type="checkbox" checked={settings.two_person} onChange={(e) => set({ two_person: e.target.checked })} disabled={!admin} /> Two-person approval</label>
           <label><input type="checkbox" checked={settings.lab_mode} onChange={(e) => set({ lab_mode: e.target.checked })} disabled={!admin} /> Lab mode (fault injection)</label>

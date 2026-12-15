@@ -172,7 +172,7 @@ curl -s -X POST $B/api/lab/runs/<run>/end -H "Authorization: Bearer $TOKEN"
 curl -s "$B/api/lab/runs/<run>/report?format=markdown"
 ```
 
-**Let certified fixes run on their own, then stop everything:**
+**Let every fix run on its own (L4), then stop everything:**
 
 ```bash
 curl -s -X POST $B/api/policy -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"level": 4}'

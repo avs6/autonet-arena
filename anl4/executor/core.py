@@ -1,8 +1,8 @@
 """Proposals, the L3/L4 autonomy policy, approvals and execution with verification.
 
 A harness only proposes. L3: a person approves (two distinct authenticated people when
-two-person approval is on). L4: certified actions execute without approval unless the kill
-switch is engaged. Every execution re-checks preconditions (including that the topology has
+two-person approval is on). L4: every action executes without approval (full autonomy) unless
+the kill switch is engaged. Every execution re-checks preconditions (including that the topology has
 not changed since the proposal), applies the action, then verifies from telemetry that the
 incident's symptoms have cleared.
 """
@@ -29,7 +29,6 @@ def now_iso() -> str:
 class Action:
     name: str
     target_kinds: tuple[str, ...]
-    certified: bool
     apply: Callable[[str], str]
     description: str = ""
 
@@ -59,7 +58,7 @@ class Policy:
     two_person: bool = False
 
     def auto(self, action: Action) -> bool:
-        return self.level >= 4 and action.certified and not self.kill_switch
+        return self.level >= 4 and not self.kill_switch
 
 
 class Executor:

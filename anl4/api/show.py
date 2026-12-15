@@ -27,7 +27,7 @@ STORYLINES = {
     "n6-route-lost": {
         "title": "Traffic black-holed at the edge", "level": 4, "harnesses": ["rules"],
         "fault": "n6-route-lost", "target_kind": "upf",
-        "narration": "A UPF loses its route to the edge. At autonomy L4 the certified fix runs without a person.",
+        "narration": "A UPF loses its route to the edge. At autonomy L4 the fix runs without a person.",
     },
     "rules-vs-llm": {
         "title": "Rules versus LLM on the same fault", "level": 3, "harnesses": ["rules", "llm"],
