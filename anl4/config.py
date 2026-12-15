@@ -11,8 +11,9 @@ import json
 import os
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,6 +63,21 @@ class ModelSettings(BaseModel):
         return (self.endpoint or "http://127.0.0.1:11434").rstrip("/")
 
 
+class AlertSettings(BaseModel):
+    """Where to say that a fix waits for approval."""
+    kind: Literal["off", "slack", "teams"] = "off"
+    url: str | None = None  # the incoming webhook: a secret, stored locally and never returned by the API
+    console_url: str | None = None  # how people reach this console, for the link in the message
+
+    @field_validator("url", "console_url")
+    @classmethod
+    def absolute(cls, value: str | None) -> str | None:
+        value = (value or "").strip().rstrip("/") or None
+        if value and not (urlsplit(value).scheme in {"http", "https"} and urlsplit(value).hostname):
+            raise ValueError("must be an absolute http or https address")
+        return value
+
+
 class OperatorSettings(BaseModel):
     model: ModelSettings = Field(default_factory=ModelSettings)
     autonomy_level: int = Field(default=3, ge=3, le=4)
@@ -70,6 +86,7 @@ class OperatorSettings(BaseModel):
     lab_mode: bool = True
     # Show wall: run storylines on their own after this many idle minutes. 0 is off.
     attract_idle_min: int = Field(default=0, ge=0, le=240)
+    alerts: AlertSettings = Field(default_factory=AlertSettings)
 
 
 def settings_path() -> Path:

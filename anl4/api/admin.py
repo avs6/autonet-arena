@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from anl4.api.security import identity, require
 from anl4.config import OperatorSettings
+from anl4.webhooks import alert_body, client, deliver
 
 router = APIRouter(prefix="/api")
 
@@ -24,6 +25,7 @@ class UserRequest(BaseModel):
 def _public(settings: OperatorSettings) -> dict:
     data = settings.model_dump(mode="json")
     data["model"]["api_key"] = "set" if settings.model.api_key else None
+    data["alerts"]["url"] = "set" if settings.alerts.url else None
     return data
 
 
@@ -57,10 +59,15 @@ def save(body: dict, request: Request, user: dict = require("admin")):
     model = {**current["model"], **(body.get("model") or {})}
     if model.get("api_key") in {"set", ""}:
         model["api_key"] = current["model"]["api_key"] if model.get("api_key") == "set" else None
+    alerts = {**current["alerts"], **(body.get("alerts") or {})}
+    if alerts.get("url") == "set":
+        alerts["url"] = current["alerts"]["url"]
+    if alerts.get("kind") == "off":
+        alerts["url"] = None  # off also forgets the address
     try:
-        updated = OperatorSettings.model_validate({**current, **body, "model": model})
-    except ValueError as error:
-        raise HTTPException(422, str(error))
+        updated = OperatorSettings.model_validate({**current, **body, "model": model, "alerts": alerts})
+    except ValidationError as error:  # without the input, which can hold a secret
+        raise HTTPException(422, "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors()))
     runtime.save_settings(updated)
     return _public(updated)
 
@@ -73,3 +80,16 @@ def test_model(request: Request, user: dict = require("admin")):
         return {"ok": True, "reply": str(reply.content)[:200]}
     except Exception as error:  # noqa: BLE001 - report the provider's error
         return {"ok": False, "error": f"{type(error).__name__}: {error}"[:400]}
+
+
+@router.post("/settings/test-alert")
+def test_alert(request: Request, user: dict = require("admin")):
+    """Send one message to the saved webhook, without retries, and say what came back."""
+    runtime = _rt(request)
+    alerts = runtime.settings.alerts
+    if alerts.kind == "off" or not alerts.url:
+        raise HTTPException(409, "Choose Slack or Teams, enter the webhook address and save first.")
+    with client() as http:
+        ok, detail = deliver(http, alerts.url, alert_body(
+            alerts.kind, "Test from ANL4", ["Approval alerts will arrive here."], runtime.console_link()), waits=())
+    return {"ok": ok, "detail": detail}

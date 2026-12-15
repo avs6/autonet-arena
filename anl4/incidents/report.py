@@ -141,6 +141,7 @@ def _event(event: dict, name) -> str | None:
         "action": f"{target} {event.get('state')}{detail}",
         "verify": f"Check after {target}: {event.get('state')}{detail}",
         "alarm": f"{person} changed the {event.get('type')} alarm to {str(event.get('state')).replace('_', ' ')}",
+        "alert": f"Approval alert {event.get('state')}{detail}",
         "note": f"Note from {person}: {event.get('text')}",
         "resolved": "All symptoms cleared, incident resolved",
         "closed": f"Incident closed{': ' + event['resolution'] if event.get('resolution') else ''}",

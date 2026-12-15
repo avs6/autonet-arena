@@ -125,9 +125,10 @@ Use these to manage harnesses. **Settings → Harness registration** has the ful
 
 | Method | Path | Role | Use it for |
 |---|---|---|---|
-| GET | `/api/settings` | – | Operator settings: model provider, autonomy level, two-person approval, lab mode and the harnesses run on incident open. The API key is never returned. |
+| GET | `/api/settings` | – | Operator settings: model provider, autonomy level, two-person approval, lab mode and the harnesses run on incident open. The API key and the alert webhook address are never returned. |
 | PUT | `/api/settings` | admin | Saves settings. Body: the object from `GET`. |
 | POST | `/api/settings/test-model` | admin | Sends one prompt to the configured model and reports whether it answered. |
+| POST | `/api/settings/test-alert` | admin | Sends one test message to the saved Slack or Teams webhook and reports its answer. 409 while alerts are off. |
 | GET | `/api/users` | admin | Users and roles. |
 | POST | `/api/users` | admin | Creates a user. Body: `{"name", "role", "partner_id"}`. The token is returned **once**. |
 

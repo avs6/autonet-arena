@@ -24,6 +24,7 @@ export default function Settings({ param }: { param?: string }) {
   const [created, setCreated] = useState<any>(null);
   const [newUser, setNewUser] = useState({ name: "", role: "operator" });
   const [test, setTest] = useState<any>(null);
+  const [alertTest, setAlertTest] = useState<any>(null);
   const admin = user?.role === "admin";
   useEffect(() => {
     api("/api/settings").then(setSettings).catch(() => {});
@@ -40,6 +41,9 @@ export default function Settings({ param }: { param?: string }) {
   if (!settings) return null;
   const model = settings.model;
   const set = (patch: any) => setSettings({ ...settings, ...patch });
+  const alerts = settings.alerts;
+  const setAlerts = (patch: any) => setSettings({ ...settings, alerts: { ...alerts, ...patch } });
+  const save = () => api("/api/settings", { method: "PUT", json: settings }).then((saved) => { setSettings(saved); return saved; });
   const setModel = (patch: any) => setSettings({ ...settings, model: { ...model, ...patch } });
   return (
     <div className="settings">
@@ -77,7 +81,28 @@ export default function Settings({ param }: { param?: string }) {
           <label>Harnesses on incident open <input value={settings.harnesses_on_open.join(", ")} disabled={!admin}
                  onChange={(e) => set({ harnesses_on_open: e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean) })} /></label>
         </div>
-        {admin && <button className="primary" onClick={() => api("/api/settings", { method: "PUT", json: settings }).then(setSettings)}>Save</button>}
+        {admin && <button className="primary" onClick={() => save().catch(() => {})}>Save</button>}
+      </section>}
+      {tab === "system" && <section className="card">
+        <h3>Approval alerts</h3>
+        <p className="muted">Posts to a Slack or Teams channel when a fix waits for approval, and again when somebody decides. At L4 nothing waits, so nothing is posted. Saving Off also forgets the webhook address.</p>
+        <div className="grid">
+          <label>Send to <select value={alerts.kind} disabled={!admin}
+                                 onChange={(e) => setAlerts({ kind: e.target.value, console_url: alerts.console_url ?? window.location.origin })}>
+            <option value="off">Off</option><option value="slack">Slack</option><option value="teams">Microsoft Teams</option>
+          </select></label>
+          {alerts.kind !== "off" && <>
+            <label>Incoming webhook address <input type="password" autoComplete="off" placeholder="https://…"
+                   value={alerts.url ?? ""} onFocus={() => alerts.url === "set" && setAlerts({ url: "" })}
+                   onBlur={() => alerts.url === "" && setAlerts({ url: "set" })} onChange={(e) => setAlerts({ url: e.target.value })} disabled={!admin} /></label>
+            <label>Console address for the link <input type="url" value={alerts.console_url ?? ""} onChange={(e) => setAlerts({ console_url: e.target.value })} disabled={!admin} /></label>
+          </>}
+        </div>
+        {admin && <div className="row">
+          <button className="primary" onClick={() => { setAlertTest(null); save().catch(() => {}); }}>Save</button>
+          {alerts.kind !== "off" && <button onClick={() => { setAlertTest(null); save().then(() => api("/api/settings/test-alert", { method: "POST" })).then(setAlertTest).catch(() => {}); }}>Save and send a test</button>}
+        </div>}
+        {alertTest && <p className={alertTest.ok ? "ok" : "bad"}>{alertTest.ok ? "✓ The webhook accepted the message. Check the channel." : `The webhook did not accept it: ${alertTest.detail}`}</p>}
       </section>}
       {tab === "users" && admin && (
         <section className="card">

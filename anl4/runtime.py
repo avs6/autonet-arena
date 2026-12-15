@@ -36,6 +36,7 @@ from anl4.telemetry.collector import Collector, SignalStore
 from anl4.topology.generator import expand
 from anl4.topology.models import Topology, TopologySpec
 from anl4.topology.store import TopologyStore, entity_diff
+from anl4.webhooks import ApprovalAlerts
 
 SETTLE_S = 8
 MAX_LOOKS = 4  # per incident: a symptom that comes and goes must not keep harnesses running
@@ -76,6 +77,7 @@ class Runtime:
                            revisions=self.topologies.revisions)
         handlers = self.tools.handlers()
         self.gateway = ToolGateway({spec.name: Provider(spec, handlers[spec.name]) for spec in SPECS})
+        self.alerts = ApprovalAlerts(lambda: self.settings.alerts, self._alert_sent)
         self.job: dict | None = None
         self.started_at = now_iso()
         self.collector_error: str | None = None
@@ -329,6 +331,30 @@ class Runtime:
         self.touch()
         return run
 
+    def console_link(self, incident_id: str = "") -> str:
+        return f"{self.settings.alerts.console_url or self.base_url}/#/incidents/{incident_id}".rstrip("/")
+
+    def _alert_sent(self, incident_id: str, ok: bool, detail: str):
+        self.incident_event(incident_id, "alert", state="sent" if ok else "failed", detail=detail)
+
+    def _approval_alert(self, proposal: Proposal, kind: str, data: dict, incident: Incident):
+        """Tell people that a fix waits for them, then what was decided."""
+        topology = self.topology()
+        where = topology.get(proposal.target).name if topology and topology.has(proposal.target) else proposal.target
+        fix, finding = f"{proposal.action} on {where}", (incident.finding or {}).get("summary")
+        if kind == "proposal" and not self.policy.auto(self.executor.actions[proposal.action]):
+            title, lines = f"Approval needed: {fix}", [finding or proposal.rationale or "No diagnosis recorded.",
+                                                       f"Proposed by the {proposal.source} harness. Nothing runs until a person approves it."]
+        elif kind == "approval" and data["count"] < data["needed"]:
+            title, lines = f"One more approval needed: {fix}", [f"{data['user']} approved. A second person has to approve too."]
+        elif kind == "approval":
+            title, lines = f"Approved: {fix}", [f"{data['user']} approved it and it is running now."]
+        elif kind == "declined":
+            title, lines = f"Declined: {fix}", [f"{data['user']} declined it{': ' + data['reason'] if data.get('reason') else '.'}"]
+        else:
+            return
+        self.alerts.send(incident.id, title, lines, self.console_link(incident.id))
+
     def _proposal_event(self, proposal: Proposal, kind: str, data: dict):
         if kind == "verify" and proposal.state == "verified":
             # The fix worked: the injected faults it repaired are no longer active.
@@ -341,6 +367,7 @@ class Runtime:
                     incident.proposals.append(proposal.id)
                 incident.event(kind, proposal=proposal.id, action=proposal.action, target=proposal.target, **data)
                 self.incidents.save()
+            self._approval_alert(proposal, kind, data, incident)
         self.touch()
 
     def _verify(self, proposal: Proposal) -> bool:

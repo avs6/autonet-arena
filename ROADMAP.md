@@ -42,12 +42,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
 - **Where:** `anl4/topology/cities.py`, `topologies/*.yaml` and the region handling in `anl4/topology/generator.py`. Per AGENTS.md rule 4, city names and coordinates stay in those files.
 - **Done when:** `demo-2region` deploys and the map shows two region pins that each zoom to their own sites.
 
-### R12. Approval alerts to Slack or Teams (S)
-- **Why:** at L3, a fix waits for a human who may not be looking at the console.
-- **What:** a webhook post when a proposal needs approval, with the finding, the proposed action, and a link to the incident.
-- **Where:** the proposal event in `anl4/runtime.py`; the webhook URL in `anl4/config.py` settings (not an environment variable).
-- **Done when:** an L3 proposal posts once, and a decision in the console updates or closes the message.
-
 ## Done
 
 These items came out of the reviews after plan-v4 and are already in the console:
@@ -66,6 +60,7 @@ These items came out of the reviews after plan-v4 and are already in the console
 - R7, protocol ladder: the Signalling tab of an incident shows the messages between UE, gNodeB, AMF, SMF and UPF, read from their logs, with failed and unanswered ones marked.
 - R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
 - R1, alarm event hub: systems register at the TMF642 `/hub` endpoint and get an HTTP POST when an alarm is raised, cleared or acknowledged. **Settings → TM Forum** lists them with their last delivery.
+- R12, approval alerts: at L3, Slack or Teams gets a message when a fix waits for approval and another when somebody decides. A webhook cannot edit its own message, so the decision is a second one. Set it up in **Settings → Model and autonomy**.
 - R13, root-cause report: the Report tab of a finished incident gives the cause, evidence, fix and timeline, to download as Markdown or save as PDF from the browser's print dialog.
 - R9, harness leaderboard: **Run a match** on the Harnesses page runs the same faults once per harness, each working alone, and ranks them by accuracy, verified fixes, speed and tool calls, with accuracy per fault.
 - R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.

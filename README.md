@@ -83,7 +83,7 @@ Views of the same state under `/tmf-api`, following TMF630:
 .venv\Scripts\python.exe -m pytest -q tests
 ```
 
-The suite has 44 tests of pure logic: topology, deployer plan, faults, detection, harness, executor, scoring, security, live delta and TMF. Lab behaviour is proven by `python -m anl4 acceptance`.
+The suite has 45 tests of pure logic: topology, deployer plan, faults, detection, harness, executor, scoring, security, live delta and TMF. Lab behaviour is proven by `python -m anl4 acceptance`.
 
 ## Notes
 

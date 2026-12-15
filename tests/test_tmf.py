@@ -3,7 +3,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from anl4.api import tmf_hub
+from anl4 import webhooks
 from anl4.incidents.store import Symptom
 
 RIM = "/tmf-api/resourceInventoryManagement/v4/resource"
@@ -33,7 +33,7 @@ def test_tmf642_alarms_are_incident_symptoms(client, runtime):
 
 
 def test_tmf642_hub_sends_one_event_per_symptom_change_and_retries(client, runtime, monkeypatch):
-    monkeypatch.setattr(tmf_hub, "RETRY_WAITS_S", (0, 0))
+    monkeypatch.setattr(webhooks, "RETRY_WAITS_S", (0, 0))
     received, refusals = [], [500]
 
     class Listener(BaseHTTPRequestHandler):

@@ -18,6 +18,7 @@ const KIND_CLASS: Record<string, string> = {
 function describe(event: any): string {
   switch (event.kind) {
     case "opened": return "Incident opened from telemetry";
+    case "alert": return event.state === "sent" ? "Approval alert sent" : `Approval alert failed — ${event.detail}`;
     case "note": return `${event.user}${event.by ? ` (signed in as ${event.by})` : ""}: ${event.text}`;
     case "alarm": return `${event.user}${event.by ? ` (signed in as ${event.by})` : ""} ${event.state === "cleared_by_person" ? "cleared" : event.state} the ${event.type} alarm on ${event.entity_id}, through ${event.system}`;
     case "symptom": return `${event.type} on ${event.entity_id} — ${event.state}${event.detail ? `: ${event.detail}` : ""}`;

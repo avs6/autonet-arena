@@ -1,6 +1,7 @@
 import pytest
 
 from anl4.executor.core import Action, Executor, Policy
+from anl4.webhooks import alert_body
 
 
 def make(tmp_path, *, level=3, two_person=False, verified=True, rev=None):
@@ -51,3 +52,22 @@ def test_an_action_whose_symptoms_do_not_clear_is_unverified(tmp_path):
     proposal = executor.submit("inc", "restart_gnb", "g1", source="llm")
     assert proposal.state == "unverified" and "escalated" in proposal.detail
     assert [entry["what"] for entry in executor.audit] == ["proposed", "unverified"]
+
+
+def test_a_fix_that_waits_sends_one_alert_and_one_for_the_decision_and_hides_the_webhook(runtime, client, monkeypatch):
+    sent, secret, console = [], "https://hooks.example/T0/secret", {"x-anl4-console": "1"}
+    monkeypatch.setattr(runtime.alerts, "send", lambda incident_id, title, lines, link: sent.append((title, link)))
+    alerts = {"kind": "slack", "url": secret, "console_url": "http://console.example/"}
+    assert secret not in client.put("/api/settings", json={"alerts": alerts}, headers=console).text
+    assert secret not in client.get("/api/settings").text
+    client.put("/api/settings", json={"alerts": {**alerts, "url": "set"}}, headers=console)  # what the page sends back
+    assert runtime.settings.alerts.url == secret
+    bad = client.put("/api/settings", json={"alerts": {**alerts, "url": "secret-typo"}}, headers=console)
+    assert bad.status_code == 422 and "secret-typo" not in bad.text
+    gnb = runtime.topology().of_kind("gnb")[0]
+    incident = runtime.incidents.new(gnb.id, 1)
+    proposal = runtime.executor.submit(incident.id, "restart_gnb", gnb.id, "rules")
+    runtime.executor.decline(proposal.id, "noc", "not now")
+    link = f"http://console.example/#/incidents/{incident.id}"
+    assert sent == [(f"Approval needed: restart_gnb on {gnb.name}", link), (f"Declined: restart_gnb on {gnb.name}", link)]
+    assert alert_body("slack", "<!channel>", [], link)["text"].startswith("*&lt;!channel&gt;*")

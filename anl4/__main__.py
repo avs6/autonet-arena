@@ -91,6 +91,7 @@ def cmd_acceptance(args):
     """Each fault in turn on the live lab: telemetry must open an incident, the harness must
     diagnose it, the proposed action (approved here) must verify. Then score and report."""
     import httpx
+    from anl4.config import AlertSettings
     from anl4.faults.catalog import CATALOG
     from anl4.faults.mechanisms import valid_targets
     from anl4.runtime import Runtime
@@ -106,6 +107,7 @@ def cmd_acceptance(args):
     if topology is None:
         sys.exit("No topology is deployed. Run: python -m anl4 up laptop-3cran")
     runtime.policy.level = 3  # in this process only: the operator's saved settings stay as they are
+    runtime.settings = runtime.settings.model_copy(update={"alerts": AlertSettings()})  # it approves its own fixes
     faults = QUICK if args.quick else tuple(CATALOG)
     _event("waiting for a quiet baseline")
     time.sleep(3 * CONFIG.telemetry_interval_s + 2)

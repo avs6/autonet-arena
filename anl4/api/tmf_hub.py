@@ -10,15 +10,13 @@ from __future__ import annotations
 import json
 import queue
 import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
-import httpx
-
 from anl4.config import CONFIG
+from anl4.webhooks import QUEUE_LIMIT, client, deliver
 
 CHANGES = {  # change -> (TMF642 v4 event type, words for the title)
     "new": ("AlarmCreateEvent", "raised"),
@@ -28,9 +26,6 @@ CHANGES = {  # change -> (TMF642 v4 event type, words for the title)
     "acknowledged": ("AlarmAttributeValueChangeEvent", "acknowledged"),
     "unacknowledged": ("AlarmAttributeValueChangeEvent", "no longer acknowledged"),
 }
-RETRY_WAITS_S = (1, 2, 4, 8)  # so five attempts in all
-TIMEOUT_S = 5
-QUEUE_LIMIT = 500
 KEEP_DELIVERIES = 20
 
 
@@ -125,23 +120,11 @@ class AlarmHub:
 
     def _work(self, listener: dict, waiting: queue.Queue):
         active = lambda: self.queues.get(listener["id"]) is waiting  # noqa: E731
-        # No redirects: a listener must not be able to point this server at another address.
-        with httpx.Client(timeout=TIMEOUT_S, follow_redirects=False, trust_env=False) as http:
+        with client() as http:
             while active():
                 try:
                     event = waiting.get(timeout=1)
                 except queue.Empty:
                     continue
-                for attempt, wait in enumerate((*RETRY_WAITS_S, None), start=1):
-                    if not active():
-                        return
-                    try:
-                        status = http.post(listener["callback"], json=event).status_code
-                        ok, detail = 200 <= status < 300, f"HTTP {status}"
-                    except (httpx.HTTPError, httpx.InvalidURL) as error:
-                        ok, detail = False, type(error).__name__
-                    self._record(listener, event, "delivered" if ok else "failed" if wait is None else "retrying",
-                                 attempt, detail)
-                    if ok or wait is None:
-                        break
-                    time.sleep(wait)
+                deliver(http, listener["callback"], event, active=active,
+                        on_attempt=lambda state, attempt, detail: self._record(listener, event, state, attempt, detail))
