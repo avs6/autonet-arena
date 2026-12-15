@@ -90,7 +90,7 @@ Use the token from the envelope as a bearer token. There are two equivalent tran
 | `topology` | The entities in scope and how they connect |
 | `probe_status` | Per-UE probe results: reachability and latency |
 | `ue_state` | Registration and PDU session state of a UE block, and `idle_ues` (registered, but idle with data waiting) |
-| `gnb_state` | gNodeB process, NG (N2) state, and `lost_session_errors` (packets dropped for lack of a PDU session) |
+| `gnb_state` | gNodeB process, NG (N2) state, `n2_attempt` (how the last SCTP connection to the AMF ended: `Connection refused` means the AMF was not listening, no answer or a timeout means N2 is blocked), and `lost_session_errors` (packets dropped for lack of a PDU session) |
 | `nf_status` | Core / UPF process state, PFCP peers and sessions |
 | `nf_logs` | Recent log lines from a network function |
 | `pfcp_sessions` | N4 sessions on a UPF |

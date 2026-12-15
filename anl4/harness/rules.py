@@ -87,16 +87,28 @@ class RulesHarness:
 
         # 3. gNodeBs.
         gnbs = by_kind.get("gnb", [])
+        refused = []  # gNodeBs the AMF refused, and which did not try again
         dropping = set()  # gNodeBs that hold no session for traffic they receive
         for gnb in gnbs:
             state = inv.call("gnb_state", entity_id=gnb["id"])
             if state and state["container"] != "running":
                 return _result("gnb-down", gnb["id"], f"{gnb['name']} is not running.", inv.evidence)
-            if state and state["ng_up"] is False:
+            if state and state["ng_up"] is False and "refused" in (state.get("n2_attempt") or ""):
+                # An answer came back, so N2 is not blocked: the gNodeB started before the AMF listened.
+                refused.append(gnb)
+            elif state and state["ng_up"] is False:
                 return _result("n2-sctp-loss", gnb["id"],
                                f"{gnb['name']} is running but NG is not up.", inv.evidence)
             if state and state.get("lost_session_errors"):
                 dropping.add(gnb["id"])
+        if refused:
+            names = ", ".join(gnb["name"] for gnb in refused)
+            summary = f"Running without NG after the AMF refused the connection: {names}."
+            result = _result("gnb-down", refused[0]["id"], summary, inv.evidence)
+            # A host that restarts every container can leave several behind: propose the restart for each.
+            result.proposals += [_result("gnb-down", gnb["id"], summary, inv.evidence).proposals[0]
+                                 for gnb in refused[1:2]]
+            return result
 
         # 4. Subscribers.
         if "registration_failure" in types or "pdu_session_missing" in types:

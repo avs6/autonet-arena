@@ -6,6 +6,7 @@ from anl4.harness.contract.v1 import IncidentEnvelope, Scope, Symptom, ToolResul
 from anl4.harness.conformance import run_conformance
 from anl4.harness.gateway import GatewayClient, Provider, ToolGateway
 from anl4.harness.rules import RulesHarness
+from anl4.harness.tools import n2_attempt
 from anl4.topology.generator import expand, load_spec
 
 TOPOLOGY = expand(load_spec("laptop-3cran"))
@@ -88,6 +89,23 @@ def test_rules_harness_separates_tunnel_loss_from_radio_loss():
         found, result = diagnose(lab, symptom)
         assert found == ("session-loss", "cran-2-gnb-1")
         assert [(p.action, p.params["target"]) for p in result.proposals] == [("restart_gnb", "cran-2-gnb-1")]
+
+
+def test_rules_harness_restarts_a_refused_gnb_but_clears_a_blocked_n2_path():
+    trying = "[sctp] [info] Trying to establish SCTP connection... (amf:38412)"
+    failed = "[sctp] [error] Connecting to amf:38412 failed. SCTP could not connect: "
+    up = "[sctp] [info] SCTP connection established (amf:38412)"
+    later = "[rrc] [debug] UE[1] new signal detected"
+    refused, timed_out = failed + "Connection refused", failed + "Connection timed out"
+    for log, expected in (([trying, up, trying, refused, later], ("gnb-down", "restart_gnb")),
+                          ([trying, refused, trying, later], ("n2-sctp-loss", "clear_link_impairment")),  # blocked since
+                          ([trying, timed_out], ("n2-sctp-loss", "clear_link_impairment")),
+                          ([trying, up, later], ("n2-sctp-loss", "clear_link_impairment")),
+                          ([], ("n2-sctp-loss", "clear_link_impairment"))):
+        lab = Lab({("gnb_state", "cran-2-gnb-1"): {"container": "running", "ng_up": False, "n2_attempt": n2_attempt(log)}})
+        found, result = diagnose(lab, ("gnb_ng_down", "cran-2-gnb-1"))
+        assert found == (expected[0], "cran-2-gnb-1")
+        assert [(p.action, p.params["target"]) for p in result.proposals] == [(expected[1], "cran-2-gnb-1")]
 
 
 def test_rules_harness_passes_conformance():

@@ -153,14 +153,11 @@ def desired(topology: Topology) -> tuple[list[NetSpec], list[ContainerSpec]]:
                           amfConfigs=[{"address": gnb.attrs["amf_ip"], "port": 38412}])
             specs.append(ContainerSpec(
                 gnb.attrs["container"], gnb.id, "gnb", RAN_IMAGE,
-                # A supervisor loop keeps the network namespace (and any transport impairment)
-                # alive across a gNodeB software restart; see Lab.restart_gnb.
-                # Stale process-table entries make nr-cli wait forever, so clear them on each start.
-                ["sh", "-c", "while true; do rm -f /tmp/UERANSIM.proc-table/*; "
-                             "/UERANSIM/build/nr-gnb -c /tmp/ran.yaml; sleep 1; done"],
+                ["sh", "/tmp/gnb.sh"],
                 [("core", gnb.attrs["n2_ip"], gnb.id), (f"{cran.id}-fronthaul", gnb.attrs["fh_ip"], gnb.id),
                  (f"{cran.id}-n3", gnb.attrs["n3_ip"], gnb.id)],
-                {"/tmp/ran.yaml": yaml.safe_dump(config).encode()}, {"cap_add": ["NET_ADMIN"]}))
+                {"/tmp/ran.yaml": yaml.safe_dump(config).encode(), "/tmp/gnb.sh": asset("gnb.sh")},
+                {"cap_add": ["NET_ADMIN"]}))
             ue = yaml.safe_load(asset("ue.yaml"))
             ue.update(supi=f"imsi-{block.attrs['imsis'][0]}", mcc=topology.spec.mcc, mnc=topology.spec.mnc,
                       gnbSearchList=[gnb.attrs["fh_ip"]])
@@ -474,7 +471,7 @@ class Lab:
         if container.status != "running":
             container.start()
         else:
-            self.execute(container, ["pkill", "-f", "nr-gnb -c"], check=False)
+            self.execute(container, ["pkill", "-x", "nr-gnb"], check=False)
 
     def pfcp_ready(self, upf_key: str) -> bool:
         upf = self.get(upf_key)
