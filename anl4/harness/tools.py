@@ -27,9 +27,10 @@ SPECS = [
           {"entity_id": ENTITY}, ["entity_id"]),
     _spec("probe_status", "Per-UE HTTP probe results for every UE block under an entity, last 3 samples.",
           {"entity_id": ENTITY}, ["entity_id"]),
-    _spec("ue_state", "Sessions up versus expected for a UE block, and the UEs' recent error log lines.",
+    _spec("ue_state", "Sessions up versus expected for a UE block, idle_ues (registered but idle with data waiting), and recent error log lines.",
           {"entity_id": ENTITY}, ["entity_id"]),
-    _spec("gnb_state", "A gNodeB's container state, NG (N2) state and recent warnings.",
+    _spec("gnb_state", "A gNodeB's container state, NG (N2) state, recent warnings, and lost_session_errors: "
+          "packets it just dropped because it holds no PDU session for the UE.",
           {"entity_id": ENTITY}, ["entity_id"]),
     _spec("nf_status", "Container state, restarts and key metrics of a network function, UPF, router or edge app.",
           {"entity_id": ENTITY}, ["entity_id"]),
@@ -108,9 +109,10 @@ class Tools:
         with self.lab_factory() as lab:
             container = lab.get(block.attrs["container"])
             lines = container.logs(tail=150).decode(errors="replace").splitlines()
+            idle = lab.idle_ues(block.attrs["container"]) if container.status == "running" else None
         errors = [line[-160:] for line in lines if "[error]" in line or "reject" in line.lower()][-6:]
         return {"ue_block": block.id, "expected": block.attrs["count"], "sessions_up": signal.get("tunnels"),
-                "probes_healthy": signal.get("healthy"), "recent_errors": errors}
+                "probes_healthy": signal.get("healthy"), "idle_ues": idle, "recent_errors": errors}
 
     def gnb_state(self, params):
         topology, gnb = self._entity(params)
@@ -120,11 +122,12 @@ class Tools:
             container = lab.get(gnb.attrs["container"])
             status = lab.cli_status(gnb.attrs["container"]) if container.status == "running" else None
             lines = container.logs(tail=200).decode(errors="replace").splitlines()
+            lost = lab.lost_session_errors(gnb.attrs["container"])
         warnings = [line[-160:] for line in lines if "[error]" in line or "[warning]" in line][-6:]
         return {"gnb": gnb.id, "container": container.status,
                 "ng_up": None if status is None else status.get("is-ngap-up") == "true",
                 "ng_note": "nr-cli gave no answer; NG state unknown" if status is None and container.status == "running" else "",
-                "recent_warnings": warnings}
+                "lost_session_errors": lost, "recent_warnings": warnings}
 
     def nf_status(self, params):
         topology, entity = self._entity(params)

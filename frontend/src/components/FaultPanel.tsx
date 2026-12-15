@@ -20,7 +20,7 @@ export function useLabRuns() {
   return { runs, refresh };
 }
 
-export function FaultBar({ cranId, cranOf }: { cranId?: string; cranOf: (id?: string) => string | undefined }) {
+export function FaultBar({ cranId, cranOf, onDone }: { cranId?: string; cranOf: (id?: string) => string | undefined; onDone?: () => void }) {
   const { data } = useLive();
   const entities = data?.topology?.entities ?? [];
   const name = (id: string) => entities.find((e: Entity) => e.id === id)?.name ?? id;
@@ -45,7 +45,7 @@ export function FaultBar({ cranId, cranOf }: { cranId?: string; cranOf: (id?: st
   const inject = () => {
     if (!fault || !chosen) return;
     setBusy(true);
-    api("/api/lab/inject", { method: "POST", json: { fault: fault.id, target: chosen, ttl_s: ttl } }).then(refresh).finally(() => setBusy(false));
+    api("/api/lab/inject", { method: "POST", json: { fault: fault.id, target: chosen, ttl_s: ttl } }).then(() => { refresh(); onDone?.(); }).catch(() => {}).finally(() => setBusy(false));
   };
   return (
     <section className="fault-bar">
@@ -150,7 +150,8 @@ function Report({ runId }: { runId: string }) {
 }
 
 /** Chaos programs, scripted scenarios and the scored runs (answer key revealed once a run ends). */
-export function LabPrograms() {
+export function LabPrograms({ onDone }: { onDone?: () => void }) {
+  const started = () => { refresh(); onDone?.(); };
   const { data } = useLive();
   const { runs, refresh } = useLabRuns();
   const [scenarios, setScenarios] = useState<string[]>([]);
@@ -166,12 +167,12 @@ export function LabPrograms() {
         {(["seed", "duration_s", "mean_interval_s", "ttl_s"] as const).map((key) => (
           <label key={key} className="muted">{key} <input type="number" value={chaos[key]} onChange={(e) => setChaos({ ...chaos, [key]: +e.target.value })} /></label>
         ))}
-        <button disabled={data?.lab.program_running} onClick={() => api("/api/lab/chaos", { method: "POST", json: chaos }).then(refresh)}>Start chaos</button>
+        <button disabled={data?.lab.program_running} onClick={() => api("/api/lab/chaos", { method: "POST", json: chaos }).then(started).catch(() => {})}>Start chaos</button>
       </div>
       <h4>Scenarios</h4>
       <div className="row">
         {scenarios.map((name) => (
-          <button key={name} disabled={data?.lab.program_running} onClick={() => api(`/api/lab/scenario/${name}`, { method: "POST" }).then(refresh)}>{name}</button>
+          <button key={name} disabled={data?.lab.program_running} onClick={() => api(`/api/lab/scenario/${name}`, { method: "POST" }).then(started).catch(() => {})}>{name}</button>
         ))}
       </div>
       <h4>Runs</h4>

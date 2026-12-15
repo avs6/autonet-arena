@@ -3,6 +3,7 @@ import ServiceFlow, { FlowLegend, useLiveFlow } from "../components/ServiceFlow"
 import Inspector from "../components/Inspector";
 import { ActiveFaults, FaultBar, LabPrograms, useActiveFaults } from "../components/FaultPanel";
 import { AgentActivity, Chapters, chapters, cranOf as cranOfIn, Feed, focusIncident, incidentCran, Scorecard, SiteList, UeFleet, useIncidentDetail, usePulses } from "../components/Story";
+import { TrendPanel } from "../components/Trends";
 import { mapStatus, useLive } from "../store";
 
 const GeoMap = lazy(() => import("../components/GeoMap"));
@@ -26,6 +27,15 @@ export default function Network({ param }: { param?: string }) {
   const [paused, setPaused] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [tool, setTool] = useState<"inject" | "chaos" | null>(null);
+  // The lab panel closes on Escape, on a click outside it, and once a fault or program has started.
+  useEffect(() => {
+    if (!tool) return;
+    const outside = (e: PointerEvent) => { if (!(e.target as Element).closest(".side-panel, .side-nav button.tool")) setTool(null); };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setTool(null); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [tool]);
   const [collapsed, setCollapsed] = useState(localStorage.getItem("anl4-sidenav") === "collapsed");
   useEffect(() => { localStorage.setItem("anl4-sidenav", collapsed ? "collapsed" : "open"); }, [collapsed]);
   const { active } = useActiveFaults();
@@ -68,7 +78,7 @@ export default function Network({ param }: { param?: string }) {
             <button className="ghost" onClick={() => setTool(null)} aria-label="Close">✕</button>
           </header>
           {!labOn ? <p className="muted">Lab mode is off. An admin can turn it on in <a href="#/settings/system">Settings → Model and autonomy</a>.</p>
-            : tool === "inject" ? <FaultBar cranId={current} cranOf={cranOf} /> : <LabPrograms />}
+            : tool === "inject" ? <FaultBar cranId={current} cranOf={cranOf} onDone={() => setTool(null)} /> : <LabPrograms onDone={() => setTool(null)} />}
         </aside>
       )}
       <div className="network-main">
@@ -113,6 +123,7 @@ export default function Network({ param }: { param?: string }) {
       </div>
       <div className="lower-grid">
         <Scorecard incident={incident} detail={detail} />
+        <TrendPanel />
         <UeFleet cranId={current} />
       </div>
       <Feed detail={detail} />

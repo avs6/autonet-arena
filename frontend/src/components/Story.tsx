@@ -275,6 +275,14 @@ export function SiteList({ value, onChange, collapsed }: { value?: string; onCha
   );
 }
 
+/** The service-flow node an entity is drawn as, or null. */
+export function flowNode(entities: Entity[], id?: string): any {
+  const e = entities.find((x) => x.id === id);
+  if (!e) return null;
+  if (e.kind === "nf") return e.attrs.nf_type === "smf" ? "smf" : "amf";
+  return ({ ue_block: "ue", gnb: "ran", upf: "upf", router: "router", edge: "edge" } as any)[e.kind] ?? null;
+}
+
 /** Evidence pulses: one per tool call the focused incident's harness makes, mapped to a flow node. */
 export function usePulses(detail: any, entities: Entity[]) {
   const seen = useRef<string>("");
@@ -285,14 +293,8 @@ export function usePulses(detail: any, entities: Entity[]) {
     if (!detail || key === seen.current) return;
     const fresh = seen.current.startsWith(`${detail.id}:`) ? tools.slice(Number(seen.current.split(":")[1])) : tools.slice(-3);
     seen.current = key;
-    const nodeOf = (id?: string) => {
-      const e = entities.find((x) => x.id === id);
-      if (!e) return null;
-      if (e.kind === "nf") return e.attrs.nf_type === "smf" ? "smf" : "amf";
-      return ({ ue_block: "ue", gnb: "ran", upf: "upf", router: "router", edge: "edge" } as any)[e.kind] ?? null;
-    };
     const now = Date.now();
-    const added = fresh.map((t: any, i: number) => ({ node: nodeOf(t.params?.entity_id ?? t.params?.from_id), at: now + i * 350 })).filter((p: any) => p.node);
+    const added = fresh.map((t: any, i: number) => ({ node: flowNode(entities, t.params?.entity_id ?? t.params?.from_id), at: now + i * 350 })).filter((p: any) => p.node);
     if (added.length) setPulses((old) => [...old.filter((p) => now - p.at < 4000), ...added]);
   }, [detail]);
   return pulses;

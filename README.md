@@ -44,7 +44,7 @@ cd frontend; npm install; npm run build
 
 - **Topology.** `topologies/*.yaml` are the source specs: C-RANs, gNodeBs per C-RAN and UEs per gNodeB. `anl4/topology/generator.py` expands a spec into entities with names, addresses and IMSIs. Each applied topology is stored as a revision under `.anl4-runtime/v4/topology/`.
 - **Lab.** `anl4/lab/deployer.py` reconciles Docker to the topology by per-container fingerprint. Each C-RAN has its own UPF, N6 router and edge app; the core is shared.
-- **Faults.** `anl4/faults/catalog.py` lists 12 faults, and `mechanisms.py` implements apply/clear/present for each. `engine.py` runs manual injections, seeded chaos and the six `scenarios/*.yaml`. Injections are recorded only in fault runs (the answer key). They never write incidents.
+- **Faults.** `anl4/faults/catalog.py` lists 13 faults, and `mechanisms.py` implements apply/clear/present for each. `engine.py` runs manual injections, seeded chaos and the six `scenarios/*.yaml`. Injections are recorded only in fault runs (the answer key). They never write incidents.
 - **Telemetry and detection.** `anl4/telemetry/collector.py` samples every entity every 2 s: container state, NG state, per-UE HTTP probes through the GTP tunnel, UPF routes and PFCP. Detectors in `anl4/detection/detectors.py` need 2 of the last 3 fresh samples. `correlator.py` groups symptoms by topology (lowest common ancestor) into incidents and resolves them after 8 quiet seconds.
 - **Harnesses.** Each harness receives an incident envelope plus a per-incident token for 10 read-only tools (`anl4/harness/tools.py`), served in-process, over `POST /api/tools/{tool}`, or over MCP at `/mcp`. Three kinds:
   - `rules` (`harness/rules.py`): a fixed procedure, used as the baseline.

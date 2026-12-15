@@ -73,7 +73,7 @@ Use these to break the lab on purpose and to score the harnesses. Faults only ch
 
 | Method | Path | Role | Use it for |
 |---|---|---|---|
-| GET | `/api/lab/catalog` | – | The 12 faults by layer, with a description of each and the valid targets in the current topology. |
+| GET | `/api/lab/catalog` | – | The 13 faults by layer, with a description of each and the valid targets in the current topology. |
 | POST | `/api/lab/inject` | operator | Injects one fault. Body: `{"fault": "gnb-down", "target": "cran-1-gnb-1", "ttl_s": 300}`. After `ttl_s` the lab reverts the fault itself. |
 | POST | `/api/lab/clear/{injection_id}` | operator | Reverts one injected fault now. |
 | POST | `/api/lab/clear-all` | operator | Reverts every active fault. |
@@ -82,6 +82,7 @@ Use these to break the lab on purpose and to score the harnesses. Faults only ch
 | POST | `/api/lab/chaos` | operator | Runs a seeded random fault schedule. Body: `{"seed": 42, "duration_s": 600, "mean_interval_s": 90, "faults": null, "ttl_s": 120}`. |
 | GET | `/api/lab/runs` | – | Runs (manual, chaos or scenario) and their injections. |
 | POST | `/api/lab/runs/{run_id}/end` | operator | Ends a run and stops its program, which makes the report available. |
+| GET | `/api/lab/trends?days=30` | – | Time to diagnose, time to fix and accuracy per harness for every scored fault, oldest first. The values come from the run reports. |
 | GET | `/api/lab/runs/{run_id}/report` | – | The score against the answer key: detection, false positives, time to detect and diagnose, RCA, correct action and MTTR, overall and per harness. Add `?format=markdown` for a printable report. Returns `409` until the run has ended. |
 
 ## Incidents, fixes and autonomy
@@ -131,6 +132,7 @@ Use these to manage harnesses. **Settings → Harness registration** has the ful
 |---|---|---|---|
 | GET | `/api/show/storylines` | – | The scripted storylines for the show wall. |
 | POST | `/api/show/start/{name}` | operator | Starts a storyline. It sets the storyline's autonomy level, injects one fault, then only waits, and finally restores your settings. |
+| POST | `/api/show/presence` | operator | `{wall, input}`: a show wall's heartbeat, and operator input. Attract mode (`attract_idle_min` in the settings, 0 is off) needs the first and stops on the second. |
 | GET | `/api/show/state` | – | Stage, narration and events of the current storyline. The same state is in `show` on the live feed. |
 
 ## TM Forum Open APIs

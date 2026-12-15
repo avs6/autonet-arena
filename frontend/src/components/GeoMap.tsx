@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { LiveState, mapStatus, MapState as State, statusOf, useLive, worstOf as worst } from "../store";
+import { LiveState, mapStatus, Signal, MapState as State, statusOf, useLive, worstOf as worst } from "../store";
 
 const own = (data: LiveState | null, id: string): State => statusOf(data?.signals[id]);
 
@@ -23,10 +23,12 @@ const TILES = {
                     `${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`], attribution: "Esri" },
 };
 
-export default function GeoMap({ onSelect, focus, onOpenSite }: {
-  onSelect?: (id: string) => void; focus?: string; onOpenSite?: (cranId: string) => void;
+/** Live by default. With `signals` (a replay) it draws those instead, and starts close enough to see every site. */
+export default function GeoMap({ onSelect, focus, onOpenSite, signals }: {
+  onSelect?: (id: string) => void; focus?: string; onOpenSite?: (cranId: string) => void; signals?: Record<string, Signal>;
 }) {
-  const { data } = useLive();
+  const { data: live } = useLive();
+  const data = signals && live ? { ...live, signals } : live;
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef(new Map<string, { marker: maplibregl.Marker; el: HTMLElement }>());
@@ -67,6 +69,11 @@ export default function GeoMap({ onSelect, focus, onOpenSite }: {
       instance.addLayer({ id: "links", type: "line", source: "links", minzoom: SITE_ZOOM,
         paint: { "line-color": ["get", "color"], "line-width": 2.5 } });
       map.current = instance;
+      if (signals) {
+        const sites = new maplibregl.LngLatBounds();
+        placed.filter((e) => e.kind === "cran" || e.kind === "core").forEach((e) => sites.extend([e.lon!, e.lat!]));
+        if (!sites.isEmpty()) instance.fitBounds(sites, { padding: 80, maxZoom: 11, duration: 0 });
+      }
       setZoom(instance.getZoom());
       setReady(true);
     });

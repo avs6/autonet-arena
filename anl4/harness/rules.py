@@ -87,6 +87,7 @@ class RulesHarness:
 
         # 3. gNodeBs.
         gnbs = by_kind.get("gnb", [])
+        dropping = set()  # gNodeBs that hold no session for traffic they receive
         for gnb in gnbs:
             state = inv.call("gnb_state", entity_id=gnb["id"])
             if state and state["container"] != "running":
@@ -94,6 +95,8 @@ class RulesHarness:
             if state and state["ng_up"] is False:
                 return _result("n2-sctp-loss", gnb["id"],
                                f"{gnb['name']} is running but NG is not up.", inv.evidence)
+            if state and state.get("lost_session_errors"):
+                dropping.add(gnb["id"])
 
         # 4. Subscribers.
         if "registration_failure" in types or "pdu_session_missing" in types:
@@ -121,7 +124,7 @@ class RulesHarness:
         # 6. User-plane path: localise with pings.
         if "probe_failure" in types:
             failing = [symptom.entity_id for symptom in envelope.symptoms if symptom.type == "probe_failure"]
-            radio_lost, tunnel_lost = [], []
+            radio_lost, tunnel_lost, sessions_lost = [], [], []
             for block in failing:
                 parent = next((item["parent"] for item in entities if item["id"] == block), None)
                 if not parent:
@@ -130,6 +133,12 @@ class RulesHarness:
                 if radio and not radio["reachable"]:
                     radio_lost.append(parent)
                     continue
+                # Idle UEs with data waiting, or a gNodeB without their sessions. Checked before the
+                # gateway ping, which uses one UE's tunnel and misses a block that lost only some.
+                ue = inv.call("ue_state", entity_id=block)
+                if parent in dropping or (ue or {}).get("idle_ues"):
+                    sessions_lost.append(parent)
+                    continue
                 tunnel = inv.call("ping", from_id=block, to="gateway")
                 if tunnel and not tunnel["reachable"]:
                     tunnel_lost.append(parent)
@@ -137,6 +146,14 @@ class RulesHarness:
             if radio_lost and cran and len(set(radio_lost)) == len(gnbs) and len(gnbs) > 1:
                 return _result("fiber-cut", cran["id"],
                                "UEs cannot reach any gNodeB in the C-RAN over fronthaul.", inv.evidence)
+            if sessions_lost:
+                result = _result("session-loss", sessions_lost[0],
+                                 f"UEs are registered, but {', '.join(sessions_lost)} lost some or all of their data sessions.",
+                                 inv.evidence)
+                # A host that slept loses them on every gNodeB at once: propose the restart for each.
+                result.proposals += [_result("session-loss", other, result.summary, inv.evidence).proposals[0]
+                                     for other in sessions_lost[1:]]
+                return result
             if tunnel_lost:
                 return _result("n3-blackhole", tunnel_lost[0],
                                "UEs reach the gNodeB but nothing passes their GTP tunnel to the UPF.",

@@ -108,6 +108,15 @@ def score_run(run: dict, incidents: list[dict], proposals: list[dict], harness_r
     }
 
 
+def trend_points(reports: list[dict], since: str) -> list[dict]:
+    """One point per scored fault injected at or after `since`, oldest first. The values are the report's own."""
+    keys = ("fault", "target", "injected_at", "detected", "incident", "diagnose_s", "mttr_s", "rca")
+    points = [{"run": report["run"], **{key: row.get(key) for key in keys},
+               "harnesses": {name: item["rca"] for name, item in row.get("harnesses", {}).items()}}
+              for report in reports for row in report["injections"] if _t(row["injected_at"]) >= _t(since)]
+    return sorted(points, key=lambda point: _t(point["injected_at"]))
+
+
 def markdown(report: dict) -> str:
     s = report["summary"]
     lines = [f"# Run {report['run']} ({report['kind']})", "",

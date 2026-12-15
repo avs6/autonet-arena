@@ -12,7 +12,7 @@ import json
 import threading
 import time
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,7 +30,7 @@ from anl4.harness.registry import HarnessRegistry
 from anl4.harness.tools import SPECS, Tools
 from anl4.incidents.store import Incident, IncidentStore
 from anl4.lab.deployer import Lab
-from anl4.scoring.score import score_run
+from anl4.scoring.score import score_run, trend_points
 from anl4.telemetry.collector import Collector, SignalStore
 from anl4.topology.generator import expand
 from anl4.topology.models import Topology, TopologySpec
@@ -357,6 +357,15 @@ class Runtime:
             raise ValueError("No topology is deployed")
         return score_run(asdict(run), [asdict(item) for item in self.incidents.list()],
                          [asdict(item) for item in self.executor.proposals.values()], self.harness_runs, topology)
+
+    def trends(self, days: int) -> list[dict]:
+        """Every scored fault of the last `days`, from ended runs. Runs an operator cut short do not count."""
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        if self.topology() is None:
+            return []
+        return trend_points([self.report(run.id) for run in self.faults.list_runs()
+                             if not run.open and run.injections and run.ended_at >= since
+                             and not run.params.get("aborted")], since)
 
 
 class _NoTopology:

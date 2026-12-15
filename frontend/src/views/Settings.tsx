@@ -77,6 +77,8 @@ export default function Settings({ param }: { param?: string }) {
           </select></label>
           <label><input type="checkbox" checked={settings.two_person} onChange={(e) => set({ two_person: e.target.checked })} disabled={!admin} /> Two-person approval</label>
           <label><input type="checkbox" checked={settings.lab_mode} onChange={(e) => set({ lab_mode: e.target.checked })} disabled={!admin} /> Lab mode (fault injection)</label>
+          <label>Show wall attract mode: idle minutes before it starts (0 is off)
+            <input type="number" min={0} max={240} value={settings.attract_idle_min} onChange={(e) => set({ attract_idle_min: +e.target.value })} disabled={!admin} /></label>
           <label>Harnesses on incident open <input value={settings.harnesses_on_open.join(", ")} disabled={!admin}
                  onChange={(e) => set({ harnesses_on_open: e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean) })} /></label>
         </div>

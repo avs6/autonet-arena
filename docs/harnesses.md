@@ -68,7 +68,7 @@ Rules your reply must follow:
 | Field | Rule |
 |---|---|
 | `status` | `diagnosed`, `undetermined` or `failed`. `diagnosed` needs at least one finding. |
-| `fault_class` | One of `gnb-down`, `n2-sctp-loss`, `n3-blackhole`, `fiber-cut`, `upf-down`, `n4-pfcp-loss`, `n6-route-lost`, `edge-down`, `n3-latency`, `amf-down`, `subscriber-deprovisioned`, `wrong-subscriber-key`. |
+| `fault_class` | One of `gnb-down`, `n2-sctp-loss`, `n3-blackhole`, `session-loss`, `fiber-cut`, `upf-down`, `n4-pfcp-loss`, `n6-route-lost`, `edge-down`, `n3-latency`, `amf-down`, `subscriber-deprovisioned`, `wrong-subscriber-key`. |
 | `proposals` | At most two. `action` must be in `policy_hint.proposable_actions`, and `params.target` must be an entity inside `scope`. |
 | Extra fields | Rejected: the contract uses strict schemas. |
 
@@ -89,8 +89,8 @@ Use the token from the envelope as a bearer token. There are two equivalent tran
 |---|---|
 | `topology` | The entities in scope and how they connect |
 | `probe_status` | Per-UE probe results: reachability and latency |
-| `ue_state` | Registration and PDU session state of a UE block |
-| `gnb_state` | gNodeB process and NG (N2) state |
+| `ue_state` | Registration and PDU session state of a UE block, and `idle_ues` (registered, but idle with data waiting) |
+| `gnb_state` | gNodeB process, NG (N2) state, and `lost_session_errors` (packets dropped for lack of a PDU session) |
 | `nf_status` | Core / UPF process state, PFCP peers and sessions |
 | `nf_logs` | Recent log lines from a network function |
 | `pfcp_sessions` | N4 sessions on a UPF |

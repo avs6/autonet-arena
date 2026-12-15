@@ -451,6 +451,18 @@ class Lab:
                 status[name.strip()] = value.strip()
         return status
 
+    def idle_ues(self, ue_key: str) -> int:
+        """UEs in CM-IDLE. Every UE is probed all the time, so an idle one has data it cannot send."""
+        out = self.execute(self.get(ue_key), ["timeout", "8", "sh", "-c",
+                           "for n in $(/UERANSIM/build/nr-cli --dump); do /UERANSIM/build/nr-cli $n -e status; done"],
+                           check=False)
+        return out.count("CM-IDLE")
+
+    def lost_session_errors(self, gnb_key: str, seconds: int = 15) -> int:
+        """Uplink packets the gNodeB recently dropped because it holds no PDU session for the UE."""
+        text = self.get(gnb_key).logs(since=int(time.time()) - seconds).decode(errors="replace")
+        return text.count("PDU session not found")
+
     def ng_up(self, gnb_key: str) -> bool:
         status = self.cli_status(gnb_key)
         return bool(status) and status.get("is-ngap-up") == "true"

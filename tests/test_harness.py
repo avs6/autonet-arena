@@ -79,7 +79,15 @@ def test_rules_harness_separates_tunnel_loss_from_radio_loss():
                 return {"reachable": params["to"] != "gateway"}
             return super().default(tool, params)
 
-    assert diagnose(TunnelLost(), ("probe_failure", "cran-2-gnb-1-ues"))[0] == ("n3-blackhole", "cran-2-gnb-1")
+    symptom = ("probe_failure", "cran-2-gnb-1-ues")
+    assert diagnose(TunnelLost(), symptom)[0] == ("n3-blackhole", "cran-2-gnb-1")
+    idle = TunnelLost({("ue_state", "cran-2-gnb-1-ues"): {"idle_ues": 8, "recent_errors": []}})
+    dropping = TunnelLost({("gnb_state", "cran-2-gnb-1"): {"container": "running", "ng_up": True, "lost_session_errors": 5}})
+    some_idle = Lab({("ue_state", "cran-2-gnb-1-ues"): {"idle_ues": 2, "recent_errors": []}})  # the pinged UE works
+    for lab in (idle, dropping, some_idle):
+        found, result = diagnose(lab, symptom)
+        assert found == ("session-loss", "cran-2-gnb-1")
+        assert [(p.action, p.params["target"]) for p in result.proposals] == [("restart_gnb", "cran-2-gnb-1")]
 
 
 def test_rules_harness_passes_conformance():

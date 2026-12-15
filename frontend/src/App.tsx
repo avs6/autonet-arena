@@ -30,6 +30,28 @@ function useTick(ms = 1000) {
   useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), ms); return () => clearInterval(id); }, [ms]);
 }
 
+/** Tells the Director a wall is open, and when somebody touches the console: that stops attract mode. */
+function usePresence(wall: boolean) {
+  const { user, data } = useLive();
+  const allowed = user?.role === "operator" || user?.role === "admin";
+  const attracting = !!(data?.show?.running && data.show.attract);
+  useEffect(() => {
+    if (!allowed) return;
+    let sent = 0;
+    const send = (input: boolean) => { api("/api/show/presence", { method: "POST", json: { wall, input } }).catch(() => {}); };
+    const touched = () => {
+      if (Date.now() - sent < (attracting ? 1_000 : 15_000)) return;
+      sent = Date.now();
+      send(true);
+    };
+    if (wall) send(false);
+    const beat = wall ? setInterval(() => send(false), 30_000) : undefined;
+    addEventListener("pointerdown", touched, true);
+    addEventListener("keydown", touched, true);
+    return () => { clearInterval(beat); removeEventListener("pointerdown", touched, true); removeEventListener("keydown", touched, true); };
+  }, [allowed, wall, attracting]);
+}
+
 function Masthead({ route }: { route: string }) {
   const { connected, user, data } = useLive();
   const open = data?.incidents.filter((incident) => incident.status === "open").length ?? 0;
@@ -71,6 +93,7 @@ function Toasts() {
 export default function App() {
   const [route, param] = useRoute();
   useTick();
+  usePresence(route === "show");
   if (route === "show") return <ShowWall />;
   const View = { network: Network, incidents: Incidents, harnesses: Agents, settings: Settings }[route] ?? Network;
   return (

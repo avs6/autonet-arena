@@ -58,7 +58,7 @@ export function deriveFlow(cranId: string, entities: Entity[], signals: Record<s
       ue: { state: pathBroken ? "fault" : fresh ? "ok" : "idle", note: `${healthy}/${total} reach the app` },
       ran: node(gnbs.map((g) => st(g)), `${gnbUp}/${gnbs.length} gNodeB${gnbs.length === 1 ? "" : "s"} on air`),
       upf: node([st(upf)], upfSignal?.running === false ? "Stopped" : upfSignal?.route_ok === false ? "No route to edge"
-        : upfSignal?.pfcp_peers === 0 ? "No PFCP peer" : `${upfSignal?.sessions ?? "—"} sessions`),
+        : upfSignal?.pfcp_peers === 0 ? "No PFCP peer" : upfSignal?.sessions == null ? "Forwarding" : `${upfSignal.sessions} sessions`),
       router: node([st(router)], "N6 gateway"),
       edge: node([st(edge)], signals[edge?.id ?? ""]?.running === false ? "Stopped" : "HTTP :8080"),
     },

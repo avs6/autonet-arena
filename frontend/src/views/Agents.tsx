@@ -1,5 +1,6 @@
 // Autonomous Network Harnesses: one card per harness, and recent investigations with every harness's verdict side by side.
 import { useEffect, useState } from "react";
+import { AccuracySpark, useTrends } from "../components/Trends";
 import { ago, api, HarnessRun, useLive } from "../store";
 
 const median = (values: number[]) => {
@@ -42,6 +43,7 @@ export default function Agents() {
   const [all, setAll] = useState(false);
   const load = () => api("/api/harnesses").then(setHarnesses).catch(() => {});
   useEffect(() => { load(); api("/api/settings").then((s) => setFirst(s.harnesses_on_open ?? [])).catch(() => {}); }, []);
+  const trends = useTrends();
   const runs = data?.harness_runs ?? [];
   const incidents = data?.incidents ?? [];
   const name = (entity?: string) => entity ? data?.topology?.entities.find((e) => e.id === entity)?.name ?? entity : undefined;
@@ -89,6 +91,7 @@ export default function Agents() {
                 <div><dt>Median time</dt><dd>{time != null ? `${time} s` : "—"}</dd></div>
                 <div><dt>Tool calls</dt><dd>{tools ?? "—"}</dd></div>
               </dl>
+              <AccuracySpark points={trends} harness={h.name} />
               <p className="harness-last">{busy ? "Investigating now…" : last ? <>Last: <b>{last.finding!.fault_class}</b> · {ago(last.started_at)}</> : "No diagnosis yet"}</p>
               <footer>
                 {h.name !== "llm" && <button className="ghost" onClick={() => {

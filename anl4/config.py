@@ -68,6 +68,8 @@ class OperatorSettings(BaseModel):
     two_person: bool = False
     harnesses_on_open: list[str] = Field(default_factory=lambda: ["rules"])
     lab_mode: bool = True
+    # Show wall: run storylines on their own after this many idle minutes. 0 is off.
+    attract_idle_min: int = Field(default=0, ge=0, le=240)
 
 
 def settings_path() -> Path:

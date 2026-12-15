@@ -15,14 +15,14 @@ function useWallCran() {
 }
 
 /** Storyline launcher: a small menu in the wall header. */
-function DirectorMenu({ running }: { running: boolean }) {
+function DirectorMenu({ running, attract }: { running: boolean; attract: boolean }) {
   const [open, setOpen] = useState(false);
   const [storylines, setStorylines] = useState<any[]>([]);
   useEffect(() => { api("/api/show/storylines").then(setStorylines).catch(() => {}); }, []);
   return (
     <div className="director-menu">
-      <button className="quiet" onClick={() => setOpen(!open)} disabled={running} title={running ? "A storyline is running" : ""}>
-        {running ? "Storyline running…" : "Run a storyline ▾"}
+      <button className="quiet" onClick={() => setOpen(!open)} disabled={running && !attract} title={running ? "A storyline is running" : ""}>
+        {attract ? "Take control" : running ? "Storyline running…" : "Run a storyline ▾"}
       </button>
       {open && !running && (
         <div className="director-pop">
@@ -70,6 +70,7 @@ export function ShowWall() {
   const lastAt = data?.show?.events?.[data.show.events.length - 1]?.at;
   const show = data?.show?.storyline && (!lastAt || Date.now() / 1000 - lastAt < 300) ? data.show : null;
   const running = !!data?.show?.running;
+  const attract = running && !!data?.show?.attract;
   const incident = focusIncident(data);
   const detail = useIncidentDetail(incident);
   const pulses = usePulses(detail, entities);
@@ -92,11 +93,12 @@ export function ShowWall() {
           <div><b className={healthy === total ? "good" : "bad"}>{healthy}/{total}</b><span>subscribers served</span></div>
           <div><b className={data.incidents.some((i) => i.status === "open") ? "bad" : "good"}>{data.incidents.filter((i) => i.status === "open").length}</b><span>open incidents</span></div>
           <div><b className="auto">L{data.policy.level}</b><span>autonomy</span></div>
-          <DirectorMenu running={running} />
+          <DirectorMenu running={running} attract={attract} />
         </div>
       </header>
       <div className="opening">
         <div>
+          {attract && <p className="eyebrow attract-note">Running on its own · click or press any key to take control</p>}
           <h1>{show?.title ? <>{show.title.replace(/\.$/, "")}<span>.</span></> : incident?.status === "open" ? <>Follow the <span>5G incident.</span></> : <>Self-healing <span>5G, live.</span></>}</h1>
           <p>{show?.narration ?? "A real 5G core and radio network. Telemetry opens incidents; an Autonomous Network Harness diagnoses them with read-only tools; fixes are approved and verified."}</p>
           {show?.error && <p className="bad">Storyline stopped: {show.error}</p>}

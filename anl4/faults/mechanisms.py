@@ -8,6 +8,7 @@ already fixed it), so a TTL expiry never disturbs a recovered network.
 from __future__ import annotations
 
 import json
+import time
 
 from anl4.lab.deployer import Lab, archive, asset, provision_js, wait_until
 from anl4.topology.models import Topology
@@ -121,7 +122,8 @@ class N2SctpLoss(Mechanism):
 
 class N3Blackhole(Mechanism):
     def apply(self, lab, topology, target):
-        add_rule(lab, topology.get(target).attrs["container"], "OUTPUT",
+        # Drop what arrives, not what is sent: a dropped send fails with EPERM, which crashes nr-gnb.
+        add_rule(lab, topology.get(target).attrs["container"], "INPUT",
                  ["-p", "udp", "--dport", "2152", "-j", "DROP"])
 
     def present(self, lab, topology, target):
@@ -130,6 +132,42 @@ class N3Blackhole(Mechanism):
     def clear(self, lab, topology, target):
         if self.present(lab, topology, target):
             remove_tagged_rules(lab, topology.get(target).attrs["container"])
+
+
+class SessionLoss(Mechanism):
+    """Freeze the gNodeB and its UEs, as a sleeping host does. On waking, the gNodeB ignores the UEs'
+    reconnects, so they stay registered with no path for their data until they attach again."""
+    FREEZE_S = 8
+
+    def apply(self, lab, topology, target):
+        gnb = lab.get(topology.get(target).attrs["container"])
+        # nr-ue is its container's PID 1, which ignores stop signals from inside: pause the container.
+        ues = [lab.get(block.attrs["container"]) for block in topology.children(target, "ue_block")]
+        lab.execute(gnb, ["pkill", "-STOP", "-x", "nr-gnb"])
+        paused = []
+        try:
+            for ue in ues:
+                ue.pause()
+                paused.append(ue)
+            time.sleep(self.FREEZE_S)
+        finally:
+            lab.execute(gnb, ["pkill", "-CONT", "-x", "nr-gnb"], check=False)
+            for ue in paused:
+                ue.unpause()
+        wait_until(lambda: self.present(lab, topology, target), f"lost sessions on {target}", 20)
+
+    def present(self, lab, topology, target):
+        key = topology.get(target).attrs["container"]
+        return running(lab, key) and (lab.lost_session_errors(key) > 0 or any(
+            lab.idle_ues(block.attrs["container"]) for block in topology.children(target, "ue_block")))
+
+    def clear(self, lab, topology, target):
+        if self.present(lab, topology, target):
+            # The gNodeB still holds the old UE entries, so re-attaching the UEs alone is not enough.
+            key = topology.get(target).attrs["container"]
+            lab.restart_gnb(key)
+            wait_until(lambda: lab.ng_up(key), f"NG Setup for {target}", 45)
+            recover_gnb(lab, topology, target)
 
 
 class FiberCut(Mechanism):
@@ -325,6 +363,7 @@ MECHANISMS: dict[str, Mechanism] = {
     "gnb-down": GnbDown(),
     "n2-sctp-loss": N2SctpLoss(),
     "n3-blackhole": N3Blackhole(),
+    "session-loss": SessionLoss(),
     "fiber-cut": FiberCut(),
     "upf-down": UpfDown(),
     "n4-pfcp-loss": N4PfcpLoss(),

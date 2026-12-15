@@ -33,10 +33,15 @@ CATALOG: dict[str, FaultSpec] = {spec.id: spec for spec in [
               ("gnb_ng_down", "probe_failure"), ("clear_link_impairment",),
               "gnb_state: running with is-ngap-up false; ping gNodeB->AMF succeeds"),
     FaultSpec("n3-blackhole", "N3 user plane blackholed", "transport", "gnb",
-              "GTP-U from the gNodeB to the UPF is dropped. Registration and PDU sessions stay up "
+              "GTP-U between the gNodeB and the UPF is dropped. Registration and PDU sessions stay up "
               "but no user traffic passes.",
               ("probe_failure",), ("clear_link_impairment",),
-              "ue_state: PDU sessions up; probes time out; ping gNodeB->UPF N3 fails"),
+              "ue_state: PDU sessions up and no idle UEs; gnb_state: no lost_session_errors; ping UE->gateway fails"),
+    FaultSpec("session-loss", "UE data sessions lost", "ran", "gnb",
+              "The gNodeB and its UEs freeze, as when the host sleeps. The UEs stay registered with "
+              "their tunnels up, but the gNodeB holds no data session for them.",
+              ("probe_failure",), ("restart_gnb",),
+              "ue_state: UEs idle with data waiting; or gnb_state: lost_session_errors above 0"),
     FaultSpec("fiber-cut", "C-RAN fronthaul cut", "transport", "cran",
               "Every gNodeB in the C-RAN loses its fronthaul, so all UEs in the C-RAN lose radio.",
               ("probe_failure",), ("clear_link_impairment",),

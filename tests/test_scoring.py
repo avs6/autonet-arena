@@ -1,4 +1,4 @@
-from anl4.scoring.score import rca_score, score_run
+from anl4.scoring.score import rca_score, score_run, trend_points
 from anl4.topology.generator import expand, load_spec
 
 TOPOLOGY = expand(load_spec("laptop-3cran"))
@@ -27,6 +27,9 @@ def test_a_correct_diagnosis_and_action_score_fully_with_timings():
                          "executed_at": at(26), "state": "verified"}], [], TOPOLOGY)
     row = report["injections"][0]
     assert (row["detect_s"], row["diagnose_s"], row["rca"], row["action_correct"], row["mttr_s"]) == (7, 8, 1.0, True, 30)
+    [point] = trend_points([report], at(0))
+    assert (point["diagnose_s"], point["rca"], point["mttr_s"]) == (8, 1.0, 30)
+    assert trend_points([report], at(60)) == []
 
 
 def test_unrelated_incidents_are_false_positives_and_undetected_faults_are_missed():

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Replay, { useReplay } from "../components/Replay";
 import { ago, api, useEntity, useLive } from "../store";
 
 function Name({ id }: { id: string }) {
@@ -109,6 +110,8 @@ export default function Incidents({ param }: { param?: string }) {
   useEffect(() => {
     if (current) api(`/api/incidents/${current}`).then(setDetail).catch(() => setDetail(null));
   }, [current, row?.updated_at, row?.status, data?.proposals.filter((p) => p.incident_id === current).map((p) => p.state).join()]);
+  const replay = useReplay(detail);
+  const finished = detail && detail.status !== "open";
   return (
     <div className="incidents">
       <aside className="incident-list">
@@ -126,9 +129,13 @@ export default function Incidents({ param }: { param?: string }) {
           <>
             <h2><Name id={detail.scope} /> <span className={`pill ${detail.status === "open" ? "bad" : "ok"}`}>{detail.status}</span></h2>
             <p className="muted">{detail.id} · opened {ago(detail.opened_at)} · topology rev {detail.topology_rev}</p>
+            {finished ? <Replay detail={detail} replay={replay} describe={describe} />
+              : <p className="muted">Replay is available when the incident is resolved.</p>}
             <ol>
               {detail.timeline.map((event: any, index: number) => (
-                <li key={index} className={KIND_CLASS[event.kind] ?? ""}>
+                <li key={index} className={`${KIND_CLASS[event.kind] ?? ""} ${finished ? "seekable" : ""}`}
+                    data-replay={!finished || !replay.started ? undefined : index === replay.count - 1 ? "now" : index >= replay.count ? "ahead" : undefined}
+                    title={finished ? "Replay from here" : undefined} onClick={finished ? () => replay.seek(replay.at[index]) : undefined}>
                   <time>{new Date(event.at).toLocaleTimeString()}</time>
                   <span>{describe(event)}</span>
                 </li>

@@ -63,16 +63,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
 
 ## Next: showing what happens
 
-### R6. Incident replay (M)
-- **Why:** the strongest demo. Scrub through an incident after it is over and watch the service flow and the map change as they did live.
-- **What:**
-  - A timeline scrubber on the incident page that replays the stored events (symptoms, tool calls, findings, approvals, actions, verification) over the service flow and the map.
-  - Playback speeds 1×, 4× and 16×.
-- **Where:**
-  - `frontend/src/views/Incidents.tsx`;
-  - the renderers in `ServiceFlow.tsx` and `GeoMap.tsx`, which need a "state at time t" input instead of live signals only.
-- **Done when:** a finished gnb-down incident replays from the first symptom to verified recovery, with evidence pulses at the right moments.
-
 ### R7. Protocol ladder (M)
 - **Why:** shows what the harness saw. NGAP, PFCP and GTP-U messages are where a telecom audience looks first.
 - **What:**
@@ -83,12 +73,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
   - the diagram as a panel on the incident page.
 - **Done when:** a gnb-down incident shows the NG Setup and the lost association, and an n4-pfcp-loss incident shows the failed PFCP session messages.
 
-### R8. Trends (S)
-- **Why:** one incident is a story; a trend is evidence that the harnesses get better.
-- **What:** sparklines and a small chart of time to diagnose and time to fix per day, and diagnosis accuracy per harness, from the scored runs.
-- **Where:** the scorecard on the Network page and the harness cards; the data comes from `anl4/scoring/score.py`.
-- **Done when:** the last 30 days are shown, and they match the scored-run reports.
-
 ### R9. Harness leaderboard (M)
 - **Why:** comparing harnesses is the point of the arena. Today you compare them one incident at a time.
 - **What:**
@@ -97,15 +81,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
 - **Where:** `anl4/scoring/score.py` and the Harnesses page.
 - **Rule:** scoring reads the injection record after the run. A harness still never sees it.
 - **Done when:** running the same scenario program for two harnesses produces a ranked table with per-fault-class accuracy.
-
-### R10. Show wall attract mode (S)
-- **Why:** an unattended booth screen should never sit idle.
-- **What:**
-  - When idle for N minutes, run storylines in a loop at L4.
-  - Stop on any operator input.
-  - Never loop when lab mode is off.
-- **Where:** `anl4/api/show.py` (the Director), with the idle time in `anl4/config.py`.
-- **Done when:** the wall cycles through storylines on its own, and pressing any wall control hands it back.
 
 ## Later: reach and operations
 
@@ -142,3 +117,7 @@ These items came out of the reviews after plan-v4 and are already in the console
 - The Harnesses page was rebuilt: harness cards and recent investigations with each harness's verdict side by side.
 - The vertical live incident feed, and the approval banner on the show wall.
 - The harness registration guide and the API reference are in Settings.
+- R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
+- R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.
+- R10, show wall attract mode: an idle wall runs storylines at L4 until somebody clicks or presses a key. It is off until you set the idle minutes in **Settings → Model and autonomy**.
+- The console fills wide screens instead of leaving the right side empty.

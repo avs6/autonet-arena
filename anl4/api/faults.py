@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from anl4.api.security import require
@@ -102,6 +102,12 @@ def end(run_id: str, request: Request, user: dict = require("operator")):
     if run_id not in runtime.faults.runs:
         raise HTTPException(404, "No such run")
     return asdict(runtime.faults.end_run(run_id))
+
+
+@router.get("/trends")
+def trends(request: Request, days: int = Query(30, ge=1, le=365)):
+    """Time to diagnose, time to fix and diagnosis accuracy for every scored fault, oldest first."""
+    return _rt(request).trends(days)
 
 
 @router.get("/runs/{run_id}/report")
