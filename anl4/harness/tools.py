@@ -14,6 +14,7 @@ from anl4.lab.deployer import Lab
 from anl4.topology.models import Topology
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+N2_ATTEMPT = re.compile(r"Trying to establish SCTP|SCTP connection established|SCTP could not connect: (.+)")
 ENTITY = {"type": "string", "description": "Entity id from the topology"}
 
 
@@ -29,8 +30,10 @@ SPECS = [
           {"entity_id": ENTITY}, ["entity_id"]),
     _spec("ue_state", "Sessions up versus expected for a UE block, idle_ues (registered but idle with data waiting), and recent error log lines.",
           {"entity_id": ENTITY}, ["entity_id"]),
-    _spec("gnb_state", "A gNodeB's container state, NG (N2) state, recent warnings, and lost_session_errors: "
-          "packets it just dropped because it holds no PDU session for the UE.",
+    _spec("gnb_state", "A gNodeB's container state, NG (N2) state, recent warnings, lost_session_errors (packets it "
+          "just dropped because it holds no PDU session for the UE), and n2_attempt: how its last SCTP "
+          "connection to the AMF ended. 'Connection refused' means the path works but the AMF was not "
+          "listening; 'no answer yet' or a timeout means nothing came back.",
           {"entity_id": ENTITY}, ["entity_id"]),
     _spec("nf_status", "Container state, restarts and key metrics of a network function, UPF, router or edge app.",
           {"entity_id": ENTITY}, ["entity_id"]),
@@ -46,6 +49,15 @@ SPECS = [
     _spec("recent_changes", "Operator actions and topology revisions in the last 15 minutes.",
           {"entity_id": ENTITY}, ["entity_id"]),
 ]
+
+
+def n2_attempt(lines: list[str]) -> str | None:
+    """How the gNodeB's latest SCTP connection attempt ended, from its log; None if no attempt is in it."""
+    for line in reversed(lines):
+        match = N2_ATTEMPT.search(line)
+        if match:
+            return (match.group(1) or "").strip() or ("established" if "established" in match.group() else "no answer yet")
+    return None
 
 
 class Tools:
@@ -121,13 +133,18 @@ class Tools:
         with self.lab_factory() as lab:
             container = lab.get(gnb.attrs["container"])
             status = lab.cli_status(gnb.attrs["container"]) if container.status == "running" else None
-            lines = container.logs(tail=200).decode(errors="replace").splitlines()
+            lines = [ANSI.sub("", line) for line in container.logs(tail=2000).decode(errors="replace").splitlines()]
             lost = lab.lost_session_errors(gnb.attrs["container"])
-        warnings = [line[-160:] for line in lines if "[error]" in line or "[warning]" in line][-6:]
-        return {"gnb": gnb.id, "container": container.status,
-                "ng_up": None if status is None else status.get("is-ngap-up") == "true",
-                "ng_note": "nr-cli gave no answer; NG state unknown" if status is None and container.status == "running" else "",
-                "lost_session_errors": lost, "recent_warnings": warnings}
+        warnings = [line[-160:] for line in lines[-200:] if "[error]" in line or "[warning]" in line][-6:]
+        attempt, note = n2_attempt(lines), ""
+        ng_up = None if status is None else status.get("is-ngap-up") == "true"
+        if status is None and container.status == "running":
+            # nr-cli hangs while a connection attempt is blocked, but an attempt that has not
+            # succeeded already says NG is down.
+            ng_up = False if attempt not in {None, "established"} else None
+            note = "nr-cli gave no answer; NG state " + ("read from the gNodeB log" if ng_up is False else "unknown")
+        return {"gnb": gnb.id, "container": container.status, "ng_up": ng_up, "ng_note": note,
+                "n2_attempt": attempt, "lost_session_errors": lost, "recent_warnings": warnings}
 
     def nf_status(self, params):
         topology, entity = self._entity(params)

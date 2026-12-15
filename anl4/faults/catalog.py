@@ -26,12 +26,14 @@ CATALOG: dict[str, FaultSpec] = {spec.id: spec for spec in [
     FaultSpec("gnb-down", "gNodeB powered off", "ran", "gnb",
               "The gNodeB container stops. Its UEs lose radio and the AMF loses the NG association.",
               ("gnb_not_running", "probe_failure"), ("restart_gnb",),
-              "gnb_state: container not running"),
+              "gnb_state: container not running; or running with NG down after n2_attempt 'Connection refused' "
+              "(it started before the AMF listened)"),
     FaultSpec("n2-sctp-loss", "N2 SCTP blocked", "transport", "gnb",
               "SCTP to the AMF is dropped on the gNodeB's N2 path. The gNodeB runs but cannot "
               "set up NG, so its UEs cannot attach.",
               ("gnb_ng_down", "probe_failure"), ("clear_link_impairment",),
-              "gnb_state: running with is-ngap-up false; ping gNodeB->AMF succeeds"),
+              "gnb_state: running with NG down and n2_attempt not refused (no answer or a timeout); "
+              "ping gNodeB->AMF succeeds"),
     FaultSpec("n3-blackhole", "N3 user plane blackholed", "transport", "gnb",
               "GTP-U between the gNodeB and the UPF is dropped. Registration and PDU sessions stay up "
               "but no user traffic passes.",
