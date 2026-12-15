@@ -31,7 +31,7 @@ def state(runtime) -> dict:
         "signals": runtime.entity_status(),
         "signals_at": runtime.signals.at,
         "collector_error": runtime.collector_error,
-        "incidents": [incident_row(item) for item in runtime.incidents.list()[-100:]],
+        "incidents": [incident_row(item) for item in runtime.incidents.list()[:100]],
         "proposals": [asdict(item) for item in list(executor.proposals.values())[-100:]],
         "harness_runs": [{**{key: run.get(key) for key in ("id", "incident_id", "harness", "status", "started_at",
                                                             "finished_at", "latency_s", "tool_calls", "summary")},

@@ -33,7 +33,7 @@ class PolicyRequest(BaseModel):
 
 @router.get("/incidents")
 def incidents(request: Request):
-    return [asdict(item) for item in _rt(request).incidents.list()[-200:]]
+    return [asdict(item) for item in _rt(request).incidents.list()[:200]]
 
 
 @router.get("/incidents/{incident_id}")
@@ -46,6 +46,16 @@ def incident(incident_id: str, request: Request):
             "proposal_details": [asdict(runtime.executor.proposals[pid]) for pid in item.proposals
                                  if pid in runtime.executor.proposals],
             "harness_runs": [run for run in runtime.harness_runs if run["incident_id"] == incident_id]}
+
+
+@router.get("/incidents/{incident_id}/ladder")
+def ladder(incident_id: str, request: Request):
+    """The signalling messages around the incident, from the network functions' logs."""
+    runtime = _rt(request)
+    item = runtime.incidents.get(incident_id)
+    if item is None:
+        raise HTTPException(404, "No such incident")
+    return runtime.ladder(item)
 
 
 @router.post("/incidents/{incident_id}/close")

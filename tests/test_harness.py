@@ -1,7 +1,9 @@
+from datetime import datetime
 """The rules harness on canned tool answers, and the gateway's scope and budget."""
 
 from uuid import uuid4
 
+from anl4.harness.ladder import ladder, parse
 from anl4.harness.contract.v1 import IncidentEnvelope, Scope, Symptom, ToolResult, ToolSpec
 from anl4.harness.conformance import run_conformance
 from anl4.harness.gateway import GatewayClient, Provider, ToolGateway
@@ -119,3 +121,23 @@ def test_gateway_enforces_scope_and_budget():
     assert client.call("nf_status", {"entity_id": "cran-2-upf"}).status == "out_of_scope"
     assert client.call("nf_status", {"entity_id": "cran-1-upf"}).status == "ok"
     assert client.call("nf_status", {"entity_id": "cran-1-upf"}).status == "budget_exhausted"
+
+
+def test_ladder_marks_unanswered_requests_and_merges_repeats():
+    def log(*lines):  # (seconds, text) as Docker writes them
+        return "\n".join(f"2026-01-01T00:00:{at:06.3f}000000Z {text}" for at, text in lines)
+
+    peers = {"10.0.0.1": "gnb-a", "10.0.0.2": "upf-a"}
+    messages = parse("gnb", "gnb-a", log((1, "[ngap] Sending NG Setup Request"), (1.1, "[ngap] NG Setup Response received"),
+                                         (9, "[ngap] Sending NG Setup Request")), peers)
+    messages += parse("amf", "nf-amf", log((5, "gNB-N2[10.0.0.1] connection refused!!!"), (5, "gNB-N2[10.9.9.9] connection refused!!!")), peers)
+    messages += parse("smf", "nf-smf", log((6, "[7] LOCAL  No Reponse. Give up! for step 1 type 50 peer [10.0.0.2]:8805")), peers)
+    messages += parse("ue", "gnb-a", log(*((2 + n / 10, f"[99970000000000{n}|nas] Sending Service Request due to [X]") for n in range(3)),
+                                         (3, "[999700000000001|nas] Service Accept received")), peers)
+    rows = ladder(messages, [{"at": "2026-01-01T00:00:07+00:00", "note": "n", "kind": "symptom"}],
+                  datetime.fromisoformat("2026-01-01T00:00:30+00:00"))["rows"]
+    assert [(row.get("name", "note"), row.get("state"), row.get("count")) for row in rows] == [
+        ("NG Setup Request", "ok", 1), ("NG Setup Response", "ok", 1), ("Service Request", "missing", 2),
+        ("Service Request", "ok", 1), ("Service Accept", "ok", 1), ("N2 association lost", "failed", 1),
+        ("PFCP Session Establishment Request", "missing", 1), ("note", None, None), ("NG Setup Request", "missing", 1)]
+    assert [row["entity"] for row in rows if row.get("protocol") in ("SCTP", "PFCP")] == ["gnb-a", "upf-a"]

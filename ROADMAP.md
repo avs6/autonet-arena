@@ -34,16 +34,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
 
 ## Next: showing what happens
 
-### R7. Protocol ladder (M)
-- **Why:** shows what the harness saw. NGAP, PFCP and GTP-U messages are where a telecom audience looks first.
-- **What:**
-  - A message sequence diagram (UE, gNodeB, AMF, SMF, UPF) built from the NF logs around an incident.
-  - Failed or missing messages are marked.
-- **Where:**
-  - log parsing next to the `nf_logs` tool in `anl4/harness/tools.py`, exposed as a read-only endpoint;
-  - the diagram as a panel on the incident page.
-- **Done when:** a gnb-down incident shows the NG Setup and the lost association, and an n4-pfcp-loss incident shows the failed PFCP session messages.
-
 ### R9. Harness leaderboard (M)
 - **Why:** comparing harnesses is the point of the arena. Today you compare them one incident at a time.
 - **What:**
@@ -90,6 +80,7 @@ These items came out of the reviews after plan-v4 and are already in the console
 - The harness registration guide and the API reference are in Settings.
 - R2, acknowledge and clear: `PATCH /alarm/{id}` and the TMF642 `ackAlarms` and `clearAlarms` tasks. The incident timeline records who did it, and the incident itself still follows telemetry only.
 - R3, trouble tickets: TMF621 shows one ticket per incident, with a status that follows it, its alarms, and its timeline as notes. A service desk can add notes.
+- R7, protocol ladder: the Signalling tab of an incident shows the messages between UE, gNodeB, AMF, SMF and UPF, read from their logs, with failed and unanswered ones marked.
 - R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
 - R1, alarm event hub: systems register at the TMF642 `/hub` endpoint and get an HTTP POST when an alarm is raised, cleared or acknowledged. **Settings → TM Forum** lists them with their last delivery.
 - R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.

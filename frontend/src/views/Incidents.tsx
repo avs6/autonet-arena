@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Ladder from "../components/Ladder";
 import Replay, { useReplay } from "../components/Replay";
 import { ago, api, useEntity, useLive } from "../store";
 
@@ -113,6 +114,7 @@ export default function Incidents({ param }: { param?: string }) {
     if (current) api(`/api/incidents/${current}`).then(setDetail).catch(() => setDetail(null));
   }, [current, row?.updated_at, row?.status, data?.proposals.filter((p) => p.incident_id === current).map((p) => p.state).join()]);
   const replay = useReplay(detail);
+  const [signalling, setSignalling] = useState(false);
   const finished = detail && detail.status !== "open";
   return (
     <div className="incidents">
@@ -133,7 +135,11 @@ export default function Incidents({ param }: { param?: string }) {
             <p className="muted">{detail.id} · opened {ago(detail.opened_at)} · topology rev {detail.topology_rev}</p>
             {finished ? <Replay detail={detail} replay={replay} describe={describe} />
               : <p className="muted">Replay is available when the incident is resolved.</p>}
-            <ol>
+            <div className="view-switch" role="tablist" aria-label="Incident view">
+              <button role="tab" aria-selected={!signalling} className={!signalling ? "on" : ""} onClick={() => setSignalling(false)}>Timeline</button>
+              <button role="tab" aria-selected={signalling} className={signalling ? "on" : ""} onClick={() => setSignalling(true)}>Signalling</button>
+            </div>
+            {signalling ? <Ladder incidentId={detail.id} open={detail.status === "open"} /> : <ol>
               {detail.timeline.map((event: any, index: number) => (
                 <li key={index} className={`${KIND_CLASS[event.kind] ?? ""} ${finished ? "seekable" : ""}`}
                     data-replay={!finished || !replay.started ? undefined : index === replay.count - 1 ? "now" : index >= replay.count ? "ahead" : undefined}
@@ -142,7 +148,7 @@ export default function Incidents({ param }: { param?: string }) {
                   <span>{describe(event)}</span>
                 </li>
               ))}
-            </ol>
+            </ol>}
           </>
         ) : <p className="muted">Select an incident.</p>}
       </section>

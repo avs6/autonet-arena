@@ -91,8 +91,9 @@ Use these to follow incidents, ask for another opinion, and approve or decline f
 
 | Method | Path | Role | Use it for |
 |---|---|---|---|
-| GET | `/api/incidents` | – | All incidents: scope, status, symptoms, finding and proposals. |
+| GET | `/api/incidents` | – | The newest 200 incidents: scope, status, symptoms, finding and proposals. |
 | GET | `/api/incidents/{id}` | – | One incident with its full timeline: symptoms, tool calls, findings, proposals, approvals, actions and verification. |
+| GET | `/api/incidents/{id}/ladder` | – | The signalling around an incident, from the network functions' own logs: `rows` in time order, each a message (`from`, `to`, `name`, `state` of `ok`, `failed` or `missing`, `count`) or a note from the timeline. Saved when the incident resolves; before that it is read live. |
 | POST | `/api/incidents/{id}/investigate` | operator | Runs a harness on the incident. Body: `{"harness": "llm", "propose": false}`. With `propose: false` it gives a second opinion only. |
 | POST | `/api/incidents/{id}/close` | operator | Closes an incident by hand. |
 | POST | `/api/proposals/{id}/approve` | operator | Approves a fix. At L3 a fix runs only after approval; with two-person approval it needs two different people. |

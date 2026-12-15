@@ -26,6 +26,7 @@ from anl4.faults.engine import FaultEngine
 from anl4.harness.contract.v1 import (Budget, HarnessResult, IncidentEnvelope, PolicyHint, Scope, Symptom,
                                       ToolEndpoint)
 from anl4.harness.gateway import GatewayClient, Provider, ToolGateway
+from anl4.harness.ladder import build as build_ladder
 from anl4.harness.registry import HarnessRegistry
 from anl4.harness.tools import SPECS, Tools
 from anl4.incidents.store import Incident, IncidentStore
@@ -37,6 +38,8 @@ from anl4.topology.models import Topology, TopologySpec
 from anl4.topology.store import TopologyStore, entity_diff
 
 SETTLE_S = 8
+LADDER_AFTER_S = 8  # past the messages that follow an incident resolving
+KEEP_LADDERS = 500
 VERIFY_TIMEOUT_S = 90
 SEVERITY = {"healthy": 0, "up": 0, "pending": 1, "degraded": 2, "down": 3}
 
@@ -57,7 +60,8 @@ class Runtime:
         self.version = 0  # bumps whenever anything the UI shows changes
         self.changed = threading.Condition()
         self.correlator = Correlator(self.incidents, on_open=self._incident_opened,
-                                     on_symptom=lambda *change: self.on_symptom(*change))
+                                     on_symptom=lambda *change: self.on_symptom(*change),
+                                     on_resolve=self._keep_ladder if start_loops else lambda incident: None)
         self.faults = FaultEngine(Lab, self.topology, on_change=self.touch)
         self.registry = HarnessRegistry()
         self.users = UserStore(CONFIG.runtime_dir / "users.json")
@@ -170,6 +174,23 @@ class Runtime:
 
     def on_symptom(self, incident: Incident, symptom, state: str):
         """A symptom is new, returned or cleared. The console replaces this with the alarm event hub."""
+
+    def ladder(self, incident: Incident) -> dict:
+        """The signalling around an incident: as kept when it resolved, else from the logs that are left."""
+        kept = self._load_json(f"ladders/{incident.id}.json", None)
+        return kept or build_ladder(Lab, self.topology(), incident)
+
+    def _keep_ladder(self, incident: Incident):
+        """Container logs do not outlive a redeploy, so keep the messages once the incident is over."""
+        def keep():
+            folder = CONFIG.runtime_dir / "ladders"
+            folder.mkdir(exist_ok=True)
+            self._save_json(f"ladders/{incident.id}.json", build_ladder(Lab, self.topology(), incident))
+            for old in sorted(folder.glob("*.json"), key=lambda path: path.stat().st_mtime)[:-KEEP_LADDERS]:
+                old.unlink()
+        timer = threading.Timer(LADDER_AFTER_S, keep)
+        timer.daemon = True
+        timer.start()
 
     def mark_alarm(self, incident: Incident, symptom, change: str, user: str, system: str, by: str) -> bool:
         """A person acknowledges, unacknowledges or clears an alarm. False if it already was. `by` is who

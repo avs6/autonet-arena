@@ -508,3 +508,26 @@ button.primary.big { font-size: 1rem; padding: .6rem 1.3rem; min-height: 2.6rem;
 .verdict[data-state="found"] { border-color: color-mix(in srgb, var(--agent) 45%, var(--line)); color: var(--agent); }
 .verdict[data-state="busy"] { border-color: var(--agent); color: var(--agent); animation: beacon 1.6s ease-in-out infinite; }
 .lab-box.part code, .lab-box.console code { white-space: normal; }
+
+/* Protocol ladder */
+.ladder { margin-top: 12px; }
+.ladder-bar { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.ladder-key { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+.ladder-key i { width: 22px; border-top: 2px solid var(--arena-green); } .ladder-key i[data-state="failed"] { border-color: var(--fault); margin-left: 8px; } .ladder-key i[data-state="missing"] { border-top: 2px dashed var(--l4); margin-left: 8px; }
+.ladder-scroll { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: .6rem; }
+.ladder-head, .ladder-scroll li { display: grid; grid-template-columns: 92px repeat(5, minmax(96px, 1fr)); min-width: 600px; }
+.ladder-head { position: sticky; top: 0; z-index: 2; background: var(--bg-0); border-bottom: 1px solid var(--line); text-align: center; padding: 8px 0; }
+.timeline .ladder ol { border: 0; } .timeline .ladder li { display: grid; gap: 0; padding: 0; align-items: center; } .timeline .ladder li::before { content: none; }
+.timeline .ladder time { padding-left: 10px; }
+.ladder-lanes { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(10, 1fr); align-self: stretch;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - .5px), var(--line) calc(10% - .5px) calc(10% + .5px), transparent calc(10% + .5px) 20%); }
+.ladder-arrow { --tone: var(--arena-green); grid-column: calc(var(--from) * 2 + 2) / span calc(var(--span) * 2); padding: 5px 0; text-align: center; font-size: 12px; line-height: 1.3; min-width: 0; }
+.ladder-arrow[data-state="failed"] { --tone: var(--fault); } .ladder-arrow[data-state="missing"] { --tone: var(--l4); }
+.ladder-arrow[data-way="inside"] { grid-column: calc(var(--from) * 2 + 1) / span 2; }
+.ladder-arrow span, .ladder-arrow small { background: var(--bg-0); padding: 0 4px; border-radius: 3px; } .ladder-arrow small { color: var(--muted); } .ladder-arrow em { color: var(--muted); font-style: normal; }
+.ladder-arrow[data-way="inside"] span { display: inline-block; border: 1px solid var(--tone); padding: 2px 6px; }
+.ladder-arrow i { display: block; position: relative; margin: 4px 0; border-top: 2px solid var(--tone); } .ladder-arrow[data-state="missing"] i { border-top-style: dashed; }
+.ladder-arrow i::after { content: ""; position: absolute; top: -6px; border: 5px solid transparent; }
+.ladder-arrow[data-way="right"] i::after { right: 0; border-left-color: var(--tone); border-right: 0; } .ladder-arrow[data-way="left"] i::after { left: 0; border-right-color: var(--tone); border-left: 0; }
+.timeline .ladder li.note { background: var(--surface); padding: 5px 0; } .ladder li.note span { grid-column: 2 / -1; color: #ffd78a; font-size: 13px; } .ladder li.note[data-kind="symptom"] span { color: var(--fault-text); } .ladder li.note[data-kind="resolved"] span { color: var(--lime-bright); }
+.timeline .ladder li[data-cut]::before { content: attr(data-cut); position: static; width: auto; height: auto; background: none; grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 6px; }
