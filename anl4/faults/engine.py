@@ -19,7 +19,10 @@ import yaml
 
 from anl4.config import CONFIG, ROOT
 from anl4.faults.catalog import CATALOG
-from anl4.faults.mechanisms import MECHANISMS, valid_targets
+from anl4.faults.mechanisms import MECHANISMS, reattach_stragglers, valid_targets
+
+
+QUIET_LIMIT_S = 300  # how long a match waits for the lab to settle between harnesses
 
 
 def now_iso() -> str:
@@ -100,6 +103,16 @@ def plan_chaos(seed: int, duration_s: float, mean_interval_s: float, faults: lis
     return schedule
 
 
+def program_label(kind: str, params: dict) -> str:
+    if "count" in params:
+        return f"{params['count']} random faults, seed {params['seed']}"
+    if kind == "chaos":
+        return f"Random faults, seed {params['seed']}"
+    if "acceptance" in params:
+        return f"Acceptance, {len(params['acceptance'])} faults"
+    return str(params.get("scenario") or params.get("storyline") or kind)
+
+
 class FaultEngine:
     def __init__(self, lab_factory, topology_provider, root: Path | None = None, on_change=lambda: None):
         self.lab_factory = lab_factory
@@ -114,6 +127,8 @@ class FaultEngine:
             self.runs[run.id] = run
         self._stop = threading.Event()
         self._program: threading.Thread | None = None
+        self._match_stop = threading.Event()
+        self.match: dict | None = None  # the running or last match
         self._reaper = threading.Thread(target=self._reap, daemon=True)
         self._reaper.start()
 
@@ -168,6 +183,8 @@ class FaultEngine:
             raise ValueError(f"{target} is not a valid target for {fault}")
         if any(item.target == target for item in self.active()):
             raise ValueError(f"{target} already has an active fault")
+        if run is None:
+            self._refuse_during_match()  # an extra fault would count against one harness only
         with self.lock:
             run = run or self.open_run() or self.start_run("manual")
             injection = Injection(id=f"inj-{uuid4().hex[:8]}", run_id=run.id, fault=fault, target=target,
@@ -240,61 +257,162 @@ class FaultEngine:
     def program_running(self) -> bool:
         return bool(self._program and self._program.is_alive())
 
-    def start_chaos(self, seed: int = 42, duration_s: float = 600, mean_interval_s: float = 90,
-                    faults: list[str] | None = None, ttl_s: float = 120) -> Run:
+    def _chaos(self, seed: int = 42, duration_s: float = 600, mean_interval_s: float = 90,
+               faults: list[str] | None = None, ttl_s: float = 120) -> tuple[str, dict, list[dict], float]:
         topology = self.topology()
         if topology is None:
             raise ValueError("No topology is deployed")
         faults = faults or list(CATALOG)
         targets = {fault: valid_targets(topology, fault) for fault in faults}
         schedule = plan_chaos(seed, duration_s, mean_interval_s, faults, targets, ttl_s)
-        run = self.start_run("chaos", {"seed": seed, "duration_s": duration_s,
-                                       "mean_interval_s": mean_interval_s, "faults": faults, "ttl_s": ttl_s,
-                                       "planned": len(schedule)})
-        self._launch(run, schedule, duration_s)
-        return run
+        return "chaos", {"seed": seed, "duration_s": duration_s, "mean_interval_s": mean_interval_s,
+                         "faults": faults, "ttl_s": ttl_s, "planned": len(schedule)}, schedule, duration_s
 
-    def start_scenario(self, name: str) -> Run:
+    def _scenario(self, name: str) -> tuple[str, dict, list[dict], float]:
         path = ROOT / "scenarios" / f"{name}.yaml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         schedule = [{"ttl_s": data.get("ttl_s", 180), **step} for step in data.get("steps", [])]
         duration = data.get("duration_s") or max((step["at_s"] + step["ttl_s"] for step in schedule), default=0)
-        run = self.start_run("scenario", {"scenario": name, "description": data.get("description", ""),
-                                          "duration_s": duration})
-        self._launch(run, schedule, duration)
-        return run
+        return "scenario", {"scenario": name, "description": data.get("description", ""),
+                            "duration_s": duration}, schedule, duration
 
-    def _launch(self, run: Run, schedule: list[dict], duration_s: float):
-        self._stop = threading.Event()
-        stop = self._stop
+    def _one_at_a_time(self, seed: int, count: int) -> tuple[str, dict, list[dict], float]:
+        """Seeded, with no fault twice. A match needs faults that do not overlap: under a failed AMF
+        everything else joins one incident, and only one fault can be scored."""
+        topology = self.topology()
+        if topology is None:
+            raise ValueError("No topology is deployed")
+        rng = random.Random(seed)
+        usable = [fault for fault in sorted(CATALOG) if valid_targets(topology, fault)]
+        schedule = [{"at_s": 0, "fault": fault, "target": rng.choice(sorted(valid_targets(topology, fault))), "ttl_s": 240}
+                    for fault in rng.sample(usable, min(count, len(usable)))]
+        return "chaos", {"seed": seed, "count": len(schedule)}, schedule, 0
 
-        def program():
-            started = time.monotonic()
-            for step in schedule:
-                while time.monotonic() - started < step["at_s"]:
-                    if stop.wait(0.5):
-                        return
-                try:
-                    target = step.get("target", 0)
-                    if isinstance(target, int):  # an index into the fault's valid targets
-                        targets = valid_targets(self.topology(), step["fault"])
-                        target = targets[target % len(targets)]
-                    self.inject(step["fault"], target, step["ttl_s"], run=run)
-                except Exception as error:  # noqa: BLE001 - a skipped step is recorded on the run
-                    run.params.setdefault("skipped", []).append({**step, "reason": str(error)})
-                    self._save(run)
-            while time.monotonic() - started < duration_s and not stop.wait(1):
-                pass
-            while any(item.active for item in run.injections) and not stop.wait(1):
-                pass
-            if run.open:
-                self.end_run(run.id)
+    def start_chaos(self, **options) -> Run:
+        return self._start(*self._chaos(**options))
 
-        self._program = threading.Thread(target=program, daemon=True)
+    def start_scenario(self, name: str) -> Run:
+        return self._start(*self._scenario(name))
+
+    def _start(self, kind: str, params: dict, schedule: list[dict], duration_s: float) -> Run:
+        self._refuse_during_match()
+        run = self.start_run(kind, params)
+        stop = self._stop = threading.Event()
+        self._program = threading.Thread(target=self._play, args=(run, schedule, duration_s, stop), daemon=True)
         self._program.start()
-
-    def stop_program(self) -> Run | None:
-        run = next((item for item in self.list_runs() if item.open and item.kind != "manual"), None)
-        if run:
-            self.end_run(run.id)
         return run
+
+    def _play(self, run: Run, schedule: list[dict], duration_s: float, stop: threading.Event,
+              quiet=None) -> bool:
+        """Work through the schedule, then end the run. False when somebody ended it early.
+        With `quiet`, each fault waits until the one before it is over."""
+        started = time.monotonic()
+        for step in schedule:
+            while time.monotonic() - started < step["at_s"]:
+                if stop.wait(0.5):
+                    return False
+            if quiet and not self._settle(quiet, stop):
+                return False
+            try:
+                target = step.get("target", 0)
+                if isinstance(target, int):  # an index into the fault's valid targets
+                    targets = valid_targets(self.topology(), step["fault"])
+                    target = targets[target % len(targets)]
+                self.inject(step["fault"], target, step["ttl_s"], run=run)
+            except Exception as error:  # noqa: BLE001 - a skipped step is recorded on the run
+                run.params.setdefault("skipped", []).append({**step, "reason": str(error)})
+                self._save(run)
+        while time.monotonic() - started < duration_s and not stop.wait(1):
+            pass
+        while any(item.active for item in run.injections) and not stop.wait(1):
+            pass
+        if stop.is_set():
+            return False
+        self.end_run(run.id)
+        return True
+
+    def _settle(self, quiet, stop: threading.Event) -> bool:
+        """Wait until no fault is active and the lab is calm. False when stopped. Damage that outlives
+        its fault is repaired once, so one harness's bad fix does not end the match."""
+        deadline, cleared, repaired = time.monotonic() + QUIET_LIMIT_S, None, False
+        while self.active() or not quiet():
+            cleared = None if self.active() else cleared or time.monotonic()
+            if cleared and not repaired and time.monotonic() - cleared > 60:
+                repaired = True
+                with self.lab_factory() as lab:
+                    reattach_stragglers(lab, self.topology())
+            if time.monotonic() > deadline:
+                raise RuntimeError("The lab did not settle, so the next fault would not be a fair test")
+            if stop.wait(1):
+                return False
+        return not stop.is_set()
+
+    # ---- matches: the same program once per harness, each harness on its own -------------
+    def match_running(self) -> bool:
+        return bool(self.match and self.match["state"] == "running")
+
+    def _refuse_during_match(self):
+        if self.match_running():
+            raise ValueError("A harness match is running. Stop it first.")
+
+    def solo_harness(self) -> str | None:
+        """The one harness that may investigate right now, when a run is scoring it alone."""
+        if self.match_running():
+            return self.match["current"]
+        run = self.open_run()
+        return run.params.get("harness") if run else None
+
+    def start_match(self, harnesses: list[str], quiet, scenario: str | None = None, seed: int = 42, count: int = 5) -> dict:
+        """`quiet` says whether the lab is calm: no open incident and no harness still working."""
+        if self.program_running():
+            raise ValueError("A program is already running")
+        if self.active() or not quiet():
+            raise ValueError("The lab is busy. Wait until no fault is active and no incident is open.")
+        plan = self._scenario(scenario) if scenario else self._one_at_a_time(seed, count)
+        if not plan[2]:
+            raise ValueError("That program injects no faults, so there is nothing to rank")
+        self._match_stop = threading.Event()
+        self.match = {"harnesses": harnesses, "done": [], "current": harnesses[0], "state": "running",
+                      "program": program_label(plan[0], plan[1]), "error": None}
+        self._program = threading.Thread(target=self._play_match, args=(plan, quiet), daemon=True)
+        self._program.start()
+        self.on_change()
+        return self.match
+
+    def _play_match(self, plan, quiet):
+        kind, params, schedule, _ = plan
+        match, stop, state, run = self.match, self._match_stop, "finished", None
+        try:
+            for name in match["harnesses"]:
+                if stop.is_set():
+                    state = "stopped"
+                    break
+                match["current"] = name
+                run = self.start_run(kind, {**params, "topology": self.topology().name, "harness": name})
+                self._stop = threading.Event()
+                if not self._play(run, schedule, 0, self._stop, quiet if "count" in params else None):
+                    run.params["aborted"] = True
+                    self.end_run(run.id)
+                    state = "stopped"
+                    break
+                if not self._settle(quiet, stop):
+                    state = "stopped"
+                    break
+                match["done"].append(name)
+                self.on_change()
+        except Exception as error:  # noqa: BLE001 - shown on the Harnesses page
+            state, match["error"] = "stopped", str(error)
+            if run and run.open:
+                run.params["aborted"] = True
+                self.end_run(run.id)
+        match["state"], match["current"] = state, None
+        self.on_change()
+
+    def stop_match(self) -> dict | None:
+        if self.match_running():
+            self._match_stop.set()
+            run = self.open_run()
+            if run and run.kind != "manual":
+                run.params["aborted"] = True
+                self.end_run(run.id)
+        return self.match

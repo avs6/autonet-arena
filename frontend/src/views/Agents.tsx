@@ -1,5 +1,6 @@
 // Autonomous Network Harnesses: one card per harness, and recent investigations with every harness's verdict side by side.
 import { useEffect, useState } from "react";
+import { Leaderboard } from "../components/Leaderboard";
 import { AccuracySpark, useTrends } from "../components/Trends";
 import { ago, api, HarnessRun, useLive } from "../store";
 
@@ -108,6 +109,8 @@ export default function Agents() {
           );
         })}
       </div>
+
+      {data?.lab.lab_mode && <Leaderboard harnesses={harnesses.map((h) => h.name)} />}
 
       <section className="investigations">
         <header><h3>Recent investigations</h3><p className="muted">Every harness's verdict on the same incident.</p></header>

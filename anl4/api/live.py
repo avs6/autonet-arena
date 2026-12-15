@@ -40,7 +40,8 @@ def state(runtime) -> dict:
         "policy": {"level": runtime.policy.level, "kill_switch": runtime.policy.kill_switch,
                    "two_person": runtime.policy.two_person},
         "lab": {"lab_mode": runtime.settings.lab_mode, "active_faults": len(active),
-                "program_running": runtime.faults.program_running()},
+                "program_running": runtime.faults.program_running(),
+                "match": runtime.faults.match},
         "job": runtime.job,
         "show": runtime.director.state if getattr(runtime, "director", None) else None,
     }

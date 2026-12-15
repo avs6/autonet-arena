@@ -5,9 +5,12 @@ Nothing here feeds back into detection or diagnosis; it reads their records afte
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from statistics import median
 
 from anl4.faults.catalog import CATALOG
+from anl4.faults.engine import program_label
 from anl4.topology.models import Topology
 
 MATCH_WINDOW_S = 90
@@ -89,6 +92,7 @@ def score_run(run: dict, incidents: list[dict], proposals: list[dict], harness_r
     harness_names = sorted({name for row in detected for name in row.get("harnesses", {})})
     return {
         "run": run["id"], "kind": run["kind"], "started_at": run["started_at"], "ended_at": run.get("ended_at"),
+        "params": run.get("params") or {},
         "injections": rows,
         "false_positives": false_positives,
         "summary": {
@@ -115,6 +119,67 @@ def trend_points(reports: list[dict], since: str) -> list[dict]:
                "harnesses": {name: item["rca"] for name, item in row.get("harnesses", {}).items()}}
               for report in reports for row in report["injections"] if _t(row["injected_at"]) >= _t(since)]
     return sorted(points, key=lambda point: _t(point["injected_at"]))
+
+
+# What a run records about itself rather than about the faults it was asked to inject.
+NOT_THE_PROGRAM = ("harness", "planned", "skipped", "description")
+
+
+def leaderboard(reports: list[dict]) -> list[dict]:
+    """One ranked table per fault program, newest first. Each report is a run with one harness working alone.
+
+    Accuracy ranks first, then verified fixes, then speed, then tool calls. A fault that telemetry never
+    turned into an incident gave the harness nothing to look at, so it does not count for or against it.
+    """
+    programs: dict[str, list[dict]] = {}
+    for report in sorted(reports, key=lambda item: item["started_at"], reverse=True):
+        program = {key: value for key, value in report["params"].items() if key not in NOT_THE_PROGRAM}
+        programs.setdefault(json.dumps([report["kind"], program], sort_keys=True), []).append(report)
+
+    def middle(values):
+        values = [value for value in values if value is not None]
+        return round(median(values), 1) if values else None
+
+    boards = []
+    for group in programs.values():
+        seen: dict[str, list[dict]] = {}
+        for report in group:
+            name = report["params"]["harness"]
+            for row in report["injections"]:
+                if row["detected"]:
+                    finding = row["finding"] or {}
+                    mine = finding.get("harness") == name
+                    fixed = mine and row["action_state"] == "verified"
+                    seen.setdefault(name, []).append({
+                        "fault": row["fault"], "rca": row["rca"] if mine else 0.0, "fixed": fixed,
+                        "diagnose_s": row["diagnose_s"] if mine else None,
+                        "fix_s": row["mttr_s"] if fixed else None,
+                        "tool_calls": row["harnesses"].get(name, {}).get("tool_calls")})
+        rows = []
+        for name, faults in seen.items():
+            by_fault = {fault: [item["rca"] for item in faults if item["fault"] == fault]
+                        for fault in sorted({item["fault"] for item in faults})}
+            rows.append({
+                "harness": name, "runs": sum(report["params"]["harness"] == name for report in group),
+                "faults": len(faults), "rca": round(sum(item["rca"] for item in faults) / len(faults), 3),
+                "fixed": sum(item["fixed"] for item in faults),
+                **{key: middle(item[key] for item in faults) for key in ("diagnose_s", "fix_s", "tool_calls")},
+                "by_fault": {fault: {"rca": round(sum(scores) / len(scores), 3), "count": len(scores)}
+                             for fault, scores in by_fault.items()}})
+
+        def standing(row):
+            slow = float("inf")
+            return (-row["rca"], -row["fixed"] / row["faults"],
+                    *(slow if row[key] is None else row[key] for key in ("fix_s", "diagnose_s", "tool_calls")))
+
+        rows.sort(key=standing)
+        for index, row in enumerate(rows):
+            tied = index and standing(row) == standing(rows[index - 1])
+            row["rank"] = rows[index - 1]["rank"] if tied else index + 1
+        if rows:
+            boards.append({"program": program_label(group[0]["kind"], group[0]["params"]),
+                           "last_run_at": group[0]["started_at"], "rows": rows})
+    return boards
 
 
 def markdown(report: dict) -> str:

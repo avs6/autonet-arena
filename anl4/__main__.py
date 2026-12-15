@@ -105,8 +105,7 @@ def cmd_acceptance(args):
     topology = runtime.topology()
     if topology is None:
         sys.exit("No topology is deployed. Run: python -m anl4 up laptop-3cran")
-    runtime.save_settings(runtime.settings.model_copy(update={"harnesses_on_open": [args.harness],
-                                                             "autonomy_level": 3, "lab_mode": True}))
+    runtime.policy.level = 3  # in this process only: the operator's saved settings stay as they are
     faults = QUICK if args.quick else tuple(CATALOG)
     _event("waiting for a quiet baseline")
     time.sleep(3 * CONFIG.telemetry_interval_s + 2)

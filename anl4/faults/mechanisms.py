@@ -55,6 +55,22 @@ def restart_block(lab: Lab, block) -> None:
     lab.restart_ue(block.attrs["container"], block.attrs["probe_container"])
 
 
+def reattach_stragglers(lab: Lab, topology: Topology) -> None:
+    """When every UE re-attaches at once, one can end up with a session the UPF never learned the gNodeB's
+    tunnel for: attached, but no traffic. Re-attach blocks where only some UEs work. A block where none
+    work has another cause, which is not this function's to hide."""
+    def healthy(block):
+        return lab.probe_healthy(block.attrs["probe_container"])
+
+    blocks = topology.of_kind("ue_block")
+    try:
+        wait_until(lambda: all(healthy(block) == block.attrs["count"] for block in blocks), "UE traffic", 15)
+    except RuntimeError:
+        for block in blocks:
+            if 0 < healthy(block) < block.attrs["count"]:
+                restart_block(lab, block)
+
+
 def recover_gnb(lab: Lab, topology: Topology, gnb_id: str) -> None:
     """Bring a gNodeB back to NG up and re-attach its UEs."""
     gnb = topology.get(gnb_id)
@@ -322,6 +338,7 @@ def restart_amf(lab: Lab, topology: Topology) -> None:
         wait_until(lambda: lab.ng_up(gnb.attrs["container"]), f"NG Setup for {gnb.id}", 60)
         for block in topology.children(gnb.id, "ue_block"):
             restart_block(lab, block)
+    reattach_stragglers(lab, topology)
 
 
 class SubscriberFault(Mechanism):

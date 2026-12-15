@@ -1,4 +1,4 @@
-from anl4.scoring.score import rca_score, score_run, trend_points
+from anl4.scoring.score import leaderboard, rca_score, score_run, trend_points
 from anl4.topology.generator import expand, load_spec
 
 TOPOLOGY = expand(load_spec("laptop-3cran"))
@@ -40,3 +40,21 @@ def test_unrelated_incidents_are_false_positives_and_undetected_faults_are_misse
 def test_rca_gives_half_credit_for_right_entity_wrong_class():
     assert rca_score({"fault_class": "n3-latency", "root_entity": "cran-1-gnb-1"}, "n3-blackhole", "cran-1-gnb-1") == 0.5
     assert rca_score(None, "gnb-down", "cran-1-gnb-1") == 0.0
+
+
+def test_leaderboard_ranks_harnesses_on_the_same_program_by_accuracy_then_fix_time():
+    def solo(harness, finding_class, resolved, state="verified", **program):
+        data = run(("gnb-down", "cran-1-gnb-1", 10), ("n6-route-lost", "cran-3-upf", 200))
+        data["params"] = {"seed": 1, **program, "harness": harness}
+        data["kind"] = "chaos"
+        finding = {"fault_class": finding_class, "root_entity": "cran-1-gnb-1", "harness": harness}
+        return score_run(data, [incident("i1", "cran-1-gnb-1", 17, finding, resolved)],
+                         [{"incident_id": "i1", "action": "restart_gnb", "target": "cran-1-gnb-1",
+                           "executed_at": at(26), "state": state}], [], TOPOLOGY)
+    boards = leaderboard([solo("wrong", "n3-latency", 20), solo("slow", "gnb-down", 80), solo("fast", "gnb-down", 40),
+                          solo("unfixed", "gnb-down", 30, "failed"), solo("other", "gnb-down", 40, seed=2)])
+    assert sorted(len(board["rows"]) for board in boards) == [1, 4]  # another seed is another table
+    rows = max((board["rows"] for board in boards), key=len)
+    assert [row["harness"] for row in rows] == ["fast", "slow", "unfixed", "wrong"]
+    assert (rows[0]["fix_s"], rows[2]["fix_s"], rows[3]["rca"]) == (30, None, 0.5)
+    assert rows[0]["by_fault"] == {"gnb-down": {"rca": 1.0, "count": 1}}  # the undetected route does not count

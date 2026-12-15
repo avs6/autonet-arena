@@ -29,9 +29,11 @@ export type LiveState = {
   topology: Topology | null; signals: Record<string, Signal>; signals_at: string | null;
   collector_error: string | null; incidents: IncidentRow[]; proposals: Proposal[]; harness_runs: HarnessRun[];
   policy: { level: number; kill_switch: boolean; two_person: boolean };
-  lab: { lab_mode: boolean; active_faults: number; program_running: boolean };
+  lab: { lab_mode: boolean; active_faults: number; program_running: boolean; match: Match | null };
   job: any; show: any;
 };
+
+export type Match = { harnesses: string[]; done: string[]; current: string | null; state: "running" | "finished" | "stopped"; program: string; error: string | null };
 
 const history: Record<string, { at: string; latency: number | null; healthy: number | null }[]> = {};
 export const historyOf = (id: string) => history[id] ?? [];

@@ -31,7 +31,7 @@ from anl4.harness.registry import HarnessRegistry
 from anl4.harness.tools import SPECS, Tools
 from anl4.incidents.store import Incident, IncidentStore
 from anl4.lab.deployer import Lab
-from anl4.scoring.score import score_run, trend_points
+from anl4.scoring.score import leaderboard, score_run, trend_points
 from anl4.telemetry.collector import Collector, SignalStore
 from anl4.topology.generator import expand
 from anl4.topology.models import Topology, TopologySpec
@@ -77,6 +77,7 @@ class Runtime:
         handlers = self.tools.handlers()
         self.gateway = ToolGateway({spec.name: Provider(spec, handlers[spec.name]) for spec in SPECS})
         self.job: dict | None = None
+        self.started_at = now_iso()
         self.collector_error: str | None = None
         self._stop = threading.Event()
         if start_loops:
@@ -216,7 +217,8 @@ class Runtime:
 
     # ---- incidents and harnesses -------------------------------------------------------
     def _incident_opened(self, incident: Incident):
-        harnesses = list(self.settings.harnesses_on_open)
+        solo = self.faults.solo_harness()
+        harnesses = [solo] if solo else list(self.settings.harnesses_on_open)
         if harnesses:
             threading.Thread(target=self._investigate_all, args=(incident, harnesses), daemon=True).start()
 
@@ -431,6 +433,23 @@ class Runtime:
         return trend_points([self.report(run.id) for run in self.faults.list_runs()
                              if not run.open and run.injections and run.ended_at >= since
                              and not run.params.get("aborted")], since)
+
+    def leaderboard(self) -> list[dict]:
+        """Harnesses ranked per fault program, from runs where one harness worked alone."""
+        if self.topology() is None:
+            return []
+        return leaderboard([self.report(run.id) for run in self.faults.list_runs() if not run.open
+                            and run.params.get("harness") and not run.params.get("aborted")])
+
+    def quiet(self) -> bool:
+        return not self.incidents.open() and not any(
+            run["status"] == "running" and run["started_at"] >= self.started_at for run in self.harness_runs)
+
+    def start_match(self, harnesses: list[str], **program) -> dict:
+        unknown = [name for name in harnesses if name not in self.registry.names()]
+        if unknown:
+            raise ValueError(f"No such harness: {', '.join(unknown)}")
+        return self.faults.start_match(harnesses, self.quiet, **program)
 
 
 class _NoTopology:

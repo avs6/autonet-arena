@@ -32,17 +32,6 @@ specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CT
 - **Where:** `anl4/api/tmf.py` plus a small service model in `anl4/topology/`.
 - **Done when:** ordering a new C-RAN service through TMF641 deploys it, and it appears in TMF638 and on the map.
 
-## Next: showing what happens
-
-### R9. Harness leaderboard (M)
-- **Why:** comparing harnesses is the point of the arena. Today you compare them one incident at a time.
-- **What:**
-  - Rank harnesses over scored runs: accuracy against the injected fault, time to diagnosis, time to verified fix, and tool calls.
-  - Each harness is scored on the same scenario seeds.
-- **Where:** `anl4/scoring/score.py` and the Harnesses page.
-- **Rule:** scoring reads the injection record after the run. A harness still never sees it.
-- **Done when:** running the same scenario program for two harnesses produces a ranked table with per-fault-class accuracy.
-
 ## Later: reach and operations
 
 ### R11. More regions on the map (M)
@@ -83,6 +72,7 @@ These items came out of the reviews after plan-v4 and are already in the console
 - R7, protocol ladder: the Signalling tab of an incident shows the messages between UE, gNodeB, AMF, SMF and UPF, read from their logs, with failed and unanswered ones marked.
 - R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
 - R1, alarm event hub: systems register at the TMF642 `/hub` endpoint and get an HTTP POST when an alarm is raised, cleared or acknowledged. **Settings → TM Forum** lists them with their last delivery.
+- R9, harness leaderboard: **Run a match** on the Harnesses page runs the same faults once per harness, each working alone, and ranks them by accuracy, verified fixes, speed and tool calls, with accuracy per fault.
 - R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.
 - R10, show wall attract mode: an idle wall runs storylines at L4 until somebody clicks or presses a key. It is off until you set the idle minutes in **Settings → Model and autonomy**.
 - The console fills wide screens instead of leaving the right side empty.

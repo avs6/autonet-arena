@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from anl4.api.security import require
 from anl4.config import ROOT
@@ -38,6 +38,14 @@ class ChaosRequest(BaseModel):
     mean_interval_s: float = 90
     faults: list[str] | None = None
     ttl_s: float = 120
+
+
+class MatchRequest(BaseModel):
+    """The same faults for every harness: a scenario by name, or seeded random faults one at a time."""
+    harnesses: list[str] = Field(min_length=1)
+    scenario: str | None = None
+    seed: int = 42
+    count: int = Field(5, ge=1, le=len(CATALOG))
 
 
 @router.get("/catalog")
@@ -94,6 +102,29 @@ def scenario(name: str, request: Request, user: dict = require("operator")):
         return asdict(_rt(request).faults.start_scenario(name))
     except (ValueError, FileNotFoundError) as error:
         raise HTTPException(409, str(error))
+
+
+@router.get("/leaderboard")
+def leaderboard(request: Request):
+    """Harnesses ranked on the same faults, one table per program, newest first."""
+    return _rt(request).leaderboard()
+
+
+@router.post("/match")
+def match(body: MatchRequest, request: Request, user: dict = require("operator")):
+    """Run one program once per harness, each harness working alone, then rank them."""
+    if body.scenario and body.scenario not in scenarios():
+        raise HTTPException(404, "No such scenario")
+    program = {"scenario": body.scenario} if body.scenario else {"seed": body.seed, "count": body.count}
+    try:
+        return _rt(request).start_match(list(dict.fromkeys(body.harnesses)), **program)
+    except ValueError as error:
+        raise HTTPException(409, str(error))
+
+
+@router.post("/match/stop")
+def stop_match(request: Request, user: dict = require("operator")):
+    return _rt(request).faults.stop_match()
 
 
 @router.post("/runs/{run_id}/end")

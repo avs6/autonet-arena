@@ -83,6 +83,9 @@ Use these to break the lab on purpose and to score the harnesses. Faults only ch
 | GET | `/api/lab/runs` | – | Runs (manual, chaos or scenario) and their injections. |
 | POST | `/api/lab/runs/{run_id}/end` | operator | Ends a run and stops its program, which makes the report available. |
 | GET | `/api/lab/trends?days=30` | – | Time to diagnose, time to fix and accuracy per harness for every scored fault, oldest first. The values come from the run reports. |
+| POST | `/api/lab/match` | operator | Runs one fault program once per harness, each harness working alone. Body: `{"harnesses": ["rules", "llm"], "scenario": "near-twins"}`, or `"seed": 42, "count": 5` in place of `scenario` for random faults, one at a time. 409 while the lab is busy. |
+| POST | `/api/lab/match/stop` | operator | Stops the match. The run it cuts short is not ranked. |
+| GET | `/api/lab/leaderboard` | – | One ranked table per fault program, newest first: accuracy, verified fixes, median times and tool calls, and accuracy per fault. |
 | GET | `/api/lab/runs/{run_id}/report` | – | The score against the answer key: detection, false positives, time to detect and diagnose, RCA, correct action and MTTR, overall and per harness. Add `?format=markdown` for a printable report. Returns `409` until the run has ended. |
 
 ## Incidents, fixes and autonomy

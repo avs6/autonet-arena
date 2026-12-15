@@ -531,3 +531,17 @@ button.primary.big { font-size: 1rem; padding: .6rem 1.3rem; min-height: 2.6rem;
 .ladder-arrow[data-way="right"] i::after { right: 0; border-left-color: var(--tone); border-right: 0; } .ladder-arrow[data-way="left"] i::after { left: 0; border-right-color: var(--tone); border-left: 0; }
 .timeline .ladder li.note { background: var(--surface); padding: 5px 0; } .ladder li.note span { grid-column: 2 / -1; color: #ffd78a; font-size: 13px; } .ladder li.note[data-kind="symptom"] span { color: var(--fault-text); } .ladder li.note[data-kind="resolved"] span { color: var(--lime-bright); }
 .timeline .ladder li[data-cut]::before { content: attr(data-cut); position: static; width: auto; height: auto; background: none; grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 6px; }
+
+/* Leaderboard on the Harnesses page */
+.leaderboard { margin-top: 1.3rem; padding: 1rem 1.1rem; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.leaderboard > header { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin-bottom: .6rem; }
+.leaderboard h3 { margin: 0; font-size: 1rem; } .leaderboard h4 { margin: 1rem 0 .3rem; font-size: .86rem; }
+.leaderboard > header p { margin: 0 auto 0 0; } .leaderboard > header select { max-width: 20rem; }
+.board-scroll { overflow-x: auto; }
+.board { font-size: .84rem; } .board td { font-variant-numeric: tabular-nums; } .board th { white-space: nowrap; }
+.board-note { margin: .5rem 0 0; font-size: .76rem; }
+.match-form { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem 1.2rem; margin-bottom: .9rem; padding: .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-0); }
+.match-form fieldset { display: flex; gap: .9rem; margin: 0; padding: 0; border: 0; } .match-form legend { padding: 0; margin-bottom: .4rem; font-size: .78rem; }
+.match-form > label { display: grid; gap: .3rem; font-size: .78rem; } .match-form input[type="number"] { width: 6rem; } .match-form p { flex-basis: 100%; margin: 0; font-size: .78rem; }
+.match-live { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0 0 .8rem; } .match-live button { margin-left: auto; }
+.board tbody th { text-transform: none; letter-spacing: normal; font-size: inherit; color: var(--text-1); } .board code { text-transform: none; }
