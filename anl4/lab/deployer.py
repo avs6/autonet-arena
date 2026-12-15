@@ -83,11 +83,18 @@ class ContainerSpec:
     options: dict = field(default_factory=dict)
     stock: tuple[str, dict] | None = None  # (nf, render inputs) for Open5GS configs
     labels: dict = field(default_factory=dict)
+    needs: list[str] = field(default_factory=list)  # keys of the containers that have to start first
+
+    def compose_labels(self, stack: str) -> dict:
+        """Make Docker Desktop and `docker compose -p <stack>` treat the lab as one group, started in order."""
+        return {"com.docker.compose.project": stack, "com.docker.compose.service": self.key,
+                "com.docker.compose.container-number": "1", "com.docker.compose.oneoff": "False",
+                "com.docker.compose.depends_on": ",".join(f"{key}:service_started:false" for key in self.needs)}
 
     @property
     def fingerprint(self) -> str:
         spec = json.dumps([self.image, self.command, self.attachments, self.options,
-                           self.stock, sorted(self.labels.items())], sort_keys=True, default=str)
+                           self.stock, sorted(self.labels.items()), self.compose_labels("")], sort_keys=True, default=str)
         return hashlib.sha256(spec.encode() + archive(dict(sorted(self.files.items())))).hexdigest()[:16]
 
 
@@ -117,7 +124,7 @@ def desired(topology: Topology) -> tuple[list[NetSpec], list[ContainerSpec]]:
             inputs["session"] = session
             inputs["upfs"] = [{"address": upfs[cran.id].attrs["pfcp_ip"], "tac": cran.attrs["tac"]}
                               for cran in crans]
-        specs.append(_nf(nf, nf, entity.id, [("core", entity.attrs["ip"], nf)], inputs))
+        specs.append(_nf(nf, nf, entity.id, [("core", entity.attrs["ip"], nf)], inputs, needs=[specs[-1].key]))
     for cran in crans:
         upf, router, edge = upfs[cran.id], topology.get(f"{cran.id}-router"), topology.get(f"{cran.id}-edge")
         specs.append(ContainerSpec(
@@ -143,7 +150,8 @@ def desired(topology: Topology) -> tuple[list[NetSpec], list[ContainerSpec]]:
              (f"{cran.id}-n6", upf.attrs["n6_ip"], "upf")],
             {"pfcp": upf.attrs["pfcp_ip"], "gtpu": upf.attrs["n3_ip"], "session": session},
             setup, {"user": "root", "cap_add": ["NET_ADMIN"], "devices": ["/dev/net/tun:/dev/net/tun:rwm"],
-                    "sysctls": {"net.ipv4.ip_forward": "1"}}))
+                    "sysctls": {"net.ipv4.ip_forward": "1"}},
+            needs=["smf", router.attrs["container"], edge.attrs["container"]]))
         for gnb in topology.children(cran.id, "gnb"):
             block = topology.children(gnb.id, "ue_block")[0]
             config = yaml.safe_load(asset("gnb.yaml"))
@@ -157,7 +165,7 @@ def desired(topology: Topology) -> tuple[list[NetSpec], list[ContainerSpec]]:
                 [("core", gnb.attrs["n2_ip"], gnb.id), (f"{cran.id}-fronthaul", gnb.attrs["fh_ip"], gnb.id),
                  (f"{cran.id}-n3", gnb.attrs["n3_ip"], gnb.id)],
                 {"/tmp/ran.yaml": yaml.safe_dump(config).encode(), "/tmp/gnb.sh": asset("gnb.sh")},
-                {"cap_add": ["NET_ADMIN"]}))
+                {"cap_add": ["NET_ADMIN"]}, needs=["amf", upf.attrs["container"]]))
             ue = yaml.safe_load(asset("ue.yaml"))
             ue.update(supi=f"imsi-{block.attrs['imsis'][0]}", mcc=topology.spec.mcc, mnc=topology.spec.mnc,
                       gnbSearchList=[gnb.attrs["fh_ip"]])
@@ -167,7 +175,7 @@ def desired(topology: Topology) -> tuple[list[NetSpec], list[ContainerSpec]]:
                 [(f"{cran.id}-fronthaul", block.attrs["fh_ip"], block.id)],
                 {"/tmp/ran.yaml": yaml.safe_dump(ue).encode()},
                 {"cap_add": ["NET_ADMIN"], "devices": ["/dev/net/tun:/dev/net/tun:rwm"]},
-                labels={"anl4.imsis": ",".join(block.attrs["imsis"])})
+                labels={"anl4.imsis": ",".join(block.attrs["imsis"])}, needs=[gnb.attrs["container"]])
             specs.append(ue_spec)
             edge_ip = topology.get(f"{cran.id}-edge").attrs["ip"]
             specs.append(ContainerSpec(
@@ -177,15 +185,15 @@ def desired(topology: Topology) -> tuple[list[NetSpec], list[ContainerSpec]]:
                 options={"network_mode": f"container:{block.attrs['container']}",
                          "environment": {"ANL4_EDGE_IP": edge_ip}},
                 # Docker pins container:<name> to the UE container's ID, so a new UE needs a new probe.
-                labels={"anl4.netns": ue_spec.fingerprint}))
+                labels={"anl4.netns": ue_spec.fingerprint}, needs=[ue_spec.key]))
     return nets, specs
 
 
-def _nf(key, nf, entity, attachments, inputs, setup="", options=None) -> ContainerSpec:
+def _nf(key, nf, entity, attachments, inputs, setup="", options=None, needs=()) -> ContainerSpec:
     start = f"{setup}exec /opt/open5gs/bin/open5gs-{nf}d -c /tmp/arena-nf.yaml"
     return ContainerSpec(key, entity, nf, CORE_IMAGE, [], attachments, options={
         "entrypoint": ["/bin/sh", "-ec", start], "environment": {"DB_URI": "mongodb://db/open5gs"},
-        **(options or {})}, stock=(nf, inputs))
+        **(options or {})}, stock=(nf, inputs), needs=list(needs))
 
 
 def render_nf(nf: str, config: dict, inputs: dict) -> dict:
@@ -406,7 +414,10 @@ class Lab:
         container = self.client.containers.create(
             spec.image, spec.command, name=self.name(spec.key), detach=True,
             labels={LABEL: self.stack, "anl4.key": spec.key, "anl4.entity": spec.entity,
-                    "anl4.role": spec.role, "anl4.fingerprint": spec.fingerprint, **spec.labels},
+                    "anl4.role": spec.role, "anl4.fingerprint": spec.fingerprint,
+                    # Compose ignores a container that has no config-hash.
+                    "com.docker.compose.config-hash": spec.fingerprint,
+                    **spec.compose_labels(self.stack), **spec.labels},
             restart_policy={"Name": "unless-stopped"}, **options)
         try:
             if spec.attachments:

@@ -28,6 +28,20 @@ Rebuild the UI after changing `frontend/`:
 cd frontend; npm install; npm run build
 ```
 
+### Stopping and starting the lab
+
+The lab shows up in Docker Desktop as one group, `anl4-lab`. There is no compose file: the containers come from the topology
+spec, and the deployer adds the labels that group them and give their start order. Stop the console first, or at L4 it will
+treat the stopped containers as faults.
+
+```powershell
+docker compose -p anl4-lab stop
+docker compose -p anl4-lab start
+```
+
+If anything is missing or has no traffic afterwards, `python -m anl4 up laptop-3cran` starts what is stopped and repairs the
+rest. Do not use `docker compose down` or the group's delete button: they remove the containers.
+
 ## Commands
 
 | Command | What it does |
