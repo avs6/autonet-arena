@@ -102,3 +102,32 @@ def test_tmf642_acknowledge_and_clear_change_the_alarm_but_never_the_incident(cl
     alarm = client.get(route).json()
     assert (alarm["state"], alarm["ackState"]) == ("raised", "unacknowledged")
     assert heard[2:4] == ["acknowledged", "cleared_by_person"]
+
+
+def test_tmf621_tickets_follow_incidents_and_take_notes(client, runtime):
+    base, console = "/tmf-api/troubleTicket/v4/troubleTicket", {"x-anl4-console": "1"}
+    runtime.correlator.update(runtime.topology(), {("upf_route_missing", "cran-1-upf"): "no route"})
+    [incident] = runtime.incidents.open()
+    route, seen = f"{base}/{incident.id}", []
+
+    def status():
+        seen.append(client.get(route).json()["status"])
+
+    status()
+    runtime.incident_event(incident.id, "harness_started", harness="rules")
+    status()
+    incident.status, incident.resolved_at = "resolved", incident.opened_at
+    status()
+    runtime.incidents.close(incident.id, "done")
+    status()
+    assert seen == ["acknowledged", "inProgress", "resolved", "closed"]
+
+    ticket = client.get(route).json()
+    [alarm] = [item for item in ticket["relatedEntity"] if item["role"] == "alarm"]
+    assert client.get(alarm["href"]).json()["externalAlarmId"] == incident.id
+    note = {"note": [*ticket["note"], {"text": "Customer called", "author": "desk-3"}]}
+    assert client.patch(route, json=note).status_code == 401
+    assert client.patch(route, json={**note, "status": "closed"}, headers=console).status_code == 400
+    after = client.patch(route, json=note, headers=console).json()["note"]
+    assert len(after) == len(ticket["note"]) + 1 and (after[-1]["author"], after[-1]["text"]) == ("desk-3", "Customer called")
+    assert incident.timeline[-1]["by"] == "local-operator"

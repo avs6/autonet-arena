@@ -71,9 +71,10 @@ The console serves loopback, plus the LAN in `ANL4_LAN_SUBNET` if set. Every wri
 
 ## TM Forum
 
-Thin read views of the same state, with no state of their own:
+Views of the same state under `/tmf-api`, following TMF630:
 - TMF639 resources (topology entities with live status);
-- TMF642 alarms (incident symptoms);
+- TMF642 alarms (incident symptoms), with acknowledge, clear and an event hub that POSTs changes to registered listeners;
+- TMF621 trouble tickets (one per incident, following its status; `PATCH` adds a note);
 - TMF652 resource orders (topology revisions; `POST` applies a spec).
 
 ## Tests

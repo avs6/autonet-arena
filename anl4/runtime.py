@@ -202,9 +202,9 @@ class Runtime:
             try:
                 self.run_harness(incident_id, name, propose=index == 0)
             except Exception as error:  # noqa: BLE001 - recorded on the run
-                self._incident_event(incident_id, "harness_failed", harness=name, error=str(error))
+                self.incident_event(incident_id, "harness_failed", harness=name, error=str(error))
 
-    def _incident_event(self, incident_id: str, kind: str, **data):
+    def incident_event(self, incident_id: str, kind: str, **data):
         incident = self.incidents.get(incident_id)
         if incident:
             with self.incidents.lock:
@@ -246,7 +246,7 @@ class Runtime:
         run = {"id": f"hr-{uuid4().hex[:8]}", "incident_id": incident.id, "harness": name,
                "started_at": now_iso(), "status": "running", "events": [], "tool_calls": 0}
         self.harness_runs.append(run)
-        self._incident_event(incident.id, "harness_started", harness=name, run=run["id"])
+        self.incident_event(incident.id, "harness_started", harness=name, run=run["id"])
         with self.incidents.lock:
             incident.runs.append(run["id"])
 
@@ -254,7 +254,7 @@ class Runtime:
             run["events"].append({"at": now_iso(), "type": kind, "data": data})
             if kind == "tool":
                 run["tool_calls"] += 1
-                self._incident_event(incident.id, "tool", harness=name, tool=data.get("tool"),
+                self.incident_event(incident.id, "tool", harness=name, tool=data.get("tool"),
                                      params=data.get("params"), status=data.get("status"))
 
         started = time.monotonic()
@@ -269,7 +269,7 @@ class Runtime:
                    proposals=[p.model_dump() for p in result.proposals])
         self._save_json("harness-runs.json", self.harness_runs[-1000:])
         finding = run["findings"][0] if run["findings"] else None
-        self._incident_event(incident.id, "finding" if finding else "harness_done", harness=name,
+        self.incident_event(incident.id, "finding" if finding else "harness_done", harness=name,
                              status=result.status, finding=finding, summary=result.summary)
         if finding and incident.finding is None:
             with self.incidents.lock:
@@ -282,7 +282,7 @@ class Runtime:
                     self.executor.submit(incident.id, proposal.action, str(proposal.params.get("target", "")),
                                          source=name, rationale=proposal.rationale)
                 except ValueError as error:
-                    self._incident_event(incident.id, "proposal_rejected", harness=name, error=str(error))
+                    self.incident_event(incident.id, "proposal_rejected", harness=name, error=str(error))
         self.touch()
         return run
 

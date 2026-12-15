@@ -23,6 +23,12 @@ const APIS: Api[] = [
              perceivedSeverity: ["critical", "major", "minor", "warning", "indeterminate", "cleared"],
              state: ["raised", "updated", "cleared"], ackState: ["acknowledged", "unacknowledged"] },
     count: (items) => `${items.length} alarms · ${items.filter((a) => a.state === "raised").length} raised` },
+  { id: "TMF621", name: "Trouble Ticket", version: "v4", resource: "troubleTicket",
+    path: "/tmf-api/troubleTicket/v4/troubleTicket",
+    maps: "One ticket per incident, with its alarms, its timeline as notes, and a status that follows the incident.",
+    filter: ["status", "resolved"], required: ["id", "href", "@type", "status", "name", "description", "severity", "ticketType", "creationDate", "relatedEntity", "note"],
+    enums: { status: ["acknowledged", "rejected", "pending", "held", "inProgress", "cancelled", "closed", "resolved"] },
+    count: (items) => `${items.length} tickets · ${items.filter((t) => ["acknowledged", "inProgress"].includes(t.status)).length} open` },
   { id: "TMF652", name: "Resource Order Management", version: "v4", resource: "resourceOrder",
     path: "/tmf-api/resourceOrderManagement/v4/resourceOrder",
     maps: "Each network build as a resource order. POSTing an order deploys a topology spec to the lab.",
@@ -136,9 +142,9 @@ export default function Tmf() {
       <section className="tmf-hero">
         <div>
           <p className="eyebrow">TM Forum Open APIs</p>
-          <h2>Inventory, alarms and orders through standard TM Forum APIs.</h2>
-          <p className="muted">ANL4 exposes the live network through TMF639, TMF642 and TMF652 (v4), following the TMF630 REST design guidelines,
-            so an OSS/BSS can read the inventory, follow alarms and order a network build without custom adapters.
+          <h2>Inventory, alarms, tickets and orders through standard TM Forum APIs.</h2>
+          <p className="muted">ANL4 exposes the live network through TMF639, TMF642, TMF621 and TMF652 (v4), following the TMF630 REST design guidelines,
+            so an OSS/BSS can read the inventory, follow alarms, track incidents as tickets and order a network build without custom adapters.
             The checks below run in your browser against the live endpoints.</p>
         </div>
         <div className="tmf-score" data-state={failed ? "fault" : running ? "running" : "healthy"}>

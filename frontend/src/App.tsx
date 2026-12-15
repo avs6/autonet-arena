@@ -60,7 +60,7 @@ function Masthead({ route }: { route: string }) {
   return (
     <header className="masthead">
       <a className="brand" href="#/network"><span>A</span>AutoNet Arena</a>
-      <a className="tmf-badge" href="#/settings/tmf" title="TMF639 · TMF642 · TMF652 v4 Open APIs">TM Forum Open APIs</a>
+      <a className="tmf-badge" href="#/settings/tmf" title="TMF639 · TMF642 · TMF621 · TMF652 v4 Open APIs">TM Forum Open APIs</a>
       <nav className="tabs">
         {ROUTES.map((item) => (
           <a key={item.path} href={`#/${item.path}`} className={route === item.path ? "on" : ""}>

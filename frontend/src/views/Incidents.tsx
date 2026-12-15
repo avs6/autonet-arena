@@ -10,12 +10,13 @@ function Name({ id }: { id: string }) {
 const KIND_CLASS: Record<string, string> = {
   opened: "fault", symptom: "fault", scope: "fault", harness_started: "agent", tool: "agent", finding: "agent",
   harness_done: "agent", harness_failed: "agent", proposal: "agent", proposal_rejected: "agent",
-  approval: "human", declined: "human", alarm: "human", action: "action", verify: "action", resolved: "ok", closed: "ok",
+  approval: "human", declined: "human", alarm: "human", note: "human", action: "action", verify: "action", resolved: "ok", closed: "ok",
 };
 
 function describe(event: any): string {
   switch (event.kind) {
     case "opened": return "Incident opened from telemetry";
+    case "note": return `${event.user}${event.by ? ` (signed in as ${event.by})` : ""}: ${event.text}`;
     case "alarm": return `${event.user}${event.by ? ` (signed in as ${event.by})` : ""} ${event.state === "cleared_by_person" ? "cleared" : event.state} the ${event.type} alarm on ${event.entity_id}, through ${event.system}`;
     case "symptom": return `${event.type} on ${event.entity_id} — ${event.state}${event.detail ? `: ${event.detail}` : ""}`;
     case "scope": return `Scope widened to ${event.scope}`;

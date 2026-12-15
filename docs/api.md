@@ -137,7 +137,7 @@ Use these to manage harnesses. **Settings → Harness registration** has the ful
 
 ## TM Forum Open APIs
 
-For OSS/BSS integrations that speak TMF. TMF639, TMF642 and TMF652 v4, backed by the same data, following the TMF630 REST guidelines. Live conformance checks: **Settings → TM Forum**.
+For OSS/BSS integrations that speak TMF. TMF639, TMF642, TMF621 and TMF652 v4, backed by the same data, following the TMF630 REST guidelines. Live conformance checks: **Settings → TM Forum**.
 
 Every list endpoint supports `?fields=a,b` (attribute selection; `id`, `href`, `@type` always returned), `?offset=&limit=` (paging, with `X-Total-Count` and `X-Result-Count` headers and 206 for a partial page) and attribute filtering `?name=value` (dotted paths such as `resourceSpecification.id=gnb`; commas mean OR). Errors under `/tmf-api` use the TMF630 body `{code, reason, message, status}`.
 
@@ -154,6 +154,9 @@ Every list endpoint supports `?fields=a,b` (attribute selection; `id`, `href`, `
 | GET | `/tmf-api/alarmManagement/v4/hub` | operator | TMF642: registered event listeners, each with its latest 20 deliveries. |
 | POST | `/tmf-api/alarmManagement/v4/hub` | operator | TMF642: registers a listener, `{"callback": "http://…", "query": "state=raised"}`. See [Alarm events](#alarm-events). |
 | DELETE | `/tmf-api/alarmManagement/v4/hub/{id}` | operator | TMF642: removes a listener. |
+| GET | `/tmf-api/troubleTicket/v4/troubleTicket` | – | TMF621: one ticket per incident. Filter with `?status=inProgress`. See [Trouble tickets](#trouble-tickets). |
+| GET | `/tmf-api/troubleTicket/v4/troubleTicket/{id}` | – | TMF621: one ticket. Its id is the incident id. |
+| PATCH | `/tmf-api/troubleTicket/v4/troubleTicket/{id}` | operator | TMF621: adds a note, `{"note": [{"text": "…", "author": "…"}]}`. |
 | GET | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | – | TMF652: network builds as resource orders. |
 | GET | `/tmf-api/resourceOrderManagement/v4/resourceOrder/{id}` | – | TMF652: one order, including one still in progress. |
 | POST | `/tmf-api/resourceOrderManagement/v4/resourceOrder` | operator | TMF652: deploys a topology. `resourceOrderItem[0].resource.resourceCharacteristic` must hold `{"name": "spec", "value": <spec>}`. |
@@ -177,6 +180,19 @@ Each listener gets an HTTP POST of `{eventId, eventTime, eventType, correlationI
 | `AlarmAttributeValueChangeEvent` | The alarm is acknowledged or unacknowledged. A change of `specificProblem` text alone sends nothing. |
 
 `query` filters on alarm attributes as list endpoints do, also takes `eventType=…`, and an empty query means every event. With `state=raised` a listener is not told when alarms clear. Any 2xx answer counts as delivered. Anything else is tried five times, waiting 1, 2, 4 and 8 seconds in between. Redirects are not followed. Listeners survive a console restart, but events still waiting to be sent do not.
+
+### Trouble tickets
+
+| Ticket `status` | Incident |
+|---|---|
+| `acknowledged` | Open, not investigated yet. TMF621 has no `open` status. |
+| `inProgress` | Open, and a harness has started investigating. |
+| `resolved` | Telemetry shows every symptom is gone. |
+| `closed` | A person closed it in the console. |
+
+`relatedEntity` links the affected resource and every alarm. `note` holds the main steps from the incident timeline: diagnosis, proposals, approvals, fixes and people's notes. `severity` is `Critical` when a whole site or the core is affected, `Minor` when only latency is, and `Major` otherwise.
+
+A `PATCH` can only add notes. Notes that carry an `id` are taken as already there and skipped. Tickets cannot be created, deleted or given a status here, because they follow incidents, and only telemetry opens those.
 
 ## Common recipes
 

@@ -10,24 +10,16 @@ Sizes: **S** is under a day, **M** is a few days, **L** is a week or more.
 
 ## Now: the TM Forum story
 
-The console exposes TMF639, TMF642 and TMF652 v4 under `/tmf-api`, following the TMF630 REST
+The console exposes TMF639, TMF642, TMF621 and TMF652 v4 under `/tmf-api`, following the TMF630 REST
 guidelines (`fields`, `offset`/`limit` with count headers, attribute filtering, TMF error bodies).
-**Settings → TM Forum** runs 24 live checks against them. Those checks are modelled on the
+**Settings → TM Forum** runs 32 live checks against them. Those checks are modelled on the
 specifications; they are not TM Forum's Conformance Test Kit (CTK). Until the CTK passes, say
 "built on TM Forum Open APIs", not "TM Forum compliant" or "certified".
-
-### R3. TMF621 trouble tickets for incidents (M)
-- **Why:** service desks work in tickets. One ticket per incident links the OSS view to the console.
-- **What:**
-  - `GET /tmf-api/troubleTicket/v4/troubleTicket` maps incidents to tickets: status, severity, related alarms, notes from the timeline.
-  - `PATCH` adds a note.
-- **Where:** `anl4/api/tmf.py`.
-- **Done when:** every incident appears as a ticket whose status follows the incident (open → inProgress → resolved → closed), and the checks in **Settings → TM Forum** cover TMF621.
 
 ### R4. Run the official TM Forum CTK (M)
 - **Why:** to be allowed to say "conformant", and to find whatever our own checks miss.
 - **What:**
-  - Run the CTKs for TMF639, TMF642 and TMF652 against a deployed lab and fix what fails.
+  - Run the CTKs for TMF639, TMF642, TMF621 and TMF652 against a deployed lab and fix what fails.
   - Record the CTK version and the results in `docs/tmf-conformance.md`.
 - **Where:** `anl4/api/tmf.py`; the CTK runs outside the repo.
 - **Done when:** the CTK reports are clean and the TM Forum page links to them. Only then change the wording to "conformant", and apply for certification if you want the badge.
@@ -97,6 +89,7 @@ These items came out of the reviews after plan-v4 and are already in the console
 - The vertical live incident feed, and the approval banner on the show wall.
 - The harness registration guide and the API reference are in Settings.
 - R2, acknowledge and clear: `PATCH /alarm/{id}` and the TMF642 `ackAlarms` and `clearAlarms` tasks. The incident timeline records who did it, and the incident itself still follows telemetry only.
+- R3, trouble tickets: TMF621 shows one ticket per incident, with a status that follows it, its alarms, and its timeline as notes. A service desk can add notes.
 - R6, incident replay: a finished incident replays on the service flow and the map at 1×, 4× or 16×. Frames are rebuilt from the recorded symptoms, because raw signals are not stored.
 - R1, alarm event hub: systems register at the TMF642 `/hub` endpoint and get an HTTP POST when an alarm is raised, cleared or acknowledged. **Settings → TM Forum** lists them with their last delivery.
 - R8, trends: time to diagnose and time to fix on the Network page, and scored accuracy on the harness cards, over the last 30 days of scored runs.
