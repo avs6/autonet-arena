@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TokenBox } from "../components/SignIn";
 import { api, useLive } from "../store";
 import Build from "./Build";
 import DocPage from "./Docs";
@@ -23,7 +24,6 @@ export default function Settings({ param }: { param?: string }) {
   const [created, setCreated] = useState<any>(null);
   const [newUser, setNewUser] = useState({ name: "", role: "operator" });
   const [test, setTest] = useState<any>(null);
-  const [token, setToken] = useState(localStorage.getItem("anl4-token") ?? "");
   const admin = user?.role === "admin";
   useEffect(() => {
     api("/api/settings").then(setSettings).catch(() => {});
@@ -48,12 +48,7 @@ export default function Settings({ param }: { param?: string }) {
       {tab === "users" && <section className="card">
         <h3>Your identity</h3>
         <p>Signed in as <b>{user?.name ?? "nobody"}</b> ({user?.role}). The console on this machine acts as <code>local-operator</code>; a second approver signs in with a token.</p>
-        <div className="row">
-          <input placeholder="bearer token" value={token} onChange={(e) => setToken(e.target.value)} />
-          <button onClick={() => { token ? localStorage.setItem("anl4-token", token) : localStorage.removeItem("anl4-token"); location.reload(); }}>
-            {token ? "Use this token" : "Use the local console"}
-          </button>
-        </div>
+        <TokenBox />
       </section>}
       {tab === "system" && <section className="card">
         <h3>Model for the LLM harness</h3>

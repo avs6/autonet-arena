@@ -36,8 +36,8 @@ export type LiveState = {
 const history: Record<string, { at: string; latency: number | null; healthy: number | null }[]> = {};
 export const historyOf = (id: string) => history[id] ?? [];
 
-type Store = { connected: boolean; user: { name: string; role: string } | null; data: LiveState | null };
-let store: Store = { connected: false, user: null, data: null };
+type Store = { connected: boolean; signedOut: boolean; user: { name: string; role: string } | null; data: LiveState | null };
+let store: Store = { connected: false, signedOut: false, user: null, data: null };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
@@ -48,7 +48,7 @@ function connect() {
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
     if (message.type === "snapshot") {
-      store = { connected: true, user: message.user, data: message.data };
+      store = { connected: true, signedOut: false, user: message.user, data: message.data };
     } else if (message.type === "delta" && store.data) {
       const signals = { ...store.data.signals, ...message.signals };
       for (const [id, signal] of Object.entries(message.signals ?? {}) as [string, Signal][]) {
@@ -66,6 +66,12 @@ function connect() {
     store = { ...store, connected: false };
     emit();
     setTimeout(connect, 2000);
+    // A refused socket does not say why: ask who the server thinks we are.
+    if (!store.data) api<{ name: string | null }>("/api/me").then((me) => {
+      if (store.data) return;
+      store = { ...store, signedOut: !me.name };
+      emit();
+    }).catch(() => {});
   };
 }
 connect();
