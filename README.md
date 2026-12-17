@@ -2,6 +2,11 @@
 
 A live 5G lab (Open5GS core and UERANSIM radio in Docker) in which **telemetry opens incidents**, **harnesses diagnose them with read-only tools**, and an **executor applies only approved, verified fixes**. A fault engine breaks the network on purpose and keeps a sealed answer key, so every run can be scored honestly afterwards.
 
+<p align="center">
+  <img src="docs/images/self-healing.webp" width="100%" alt="The console's service path during a live fault: the user plane and subscribers turn red, the harness diagnoses a lost route, and traffic recovers">
+</p>
+<p align="center"><sub>A real fault on the live lab, in real time. The UPF loses its route to the edge and all 16 subscribers drop. Telemetry opens the incident, the <code>rules</code> harness names the cause in 8.3 s, and recovery is verified at 16.5 s.</sub></p>
+
 The design is [plan-v4.md](plan-v4.md); what comes next is in [ROADMAP.md](ROADMAP.md). Rules for coding agents are in [AGENTS.md](AGENTS.md).
 
 ```
@@ -11,6 +16,33 @@ fault engine ──► lab (Docker) ──► telemetry ──► detectors ─�
       │                                                  │ finding + proposal
       └──────────────► scoring ◄── executor (L3 approve / L4 auto, verify from telemetry)
 ```
+
+## See it work
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/images/signalling-ladder.png"><img src="docs/images/signalling-ladder.png" alt="Signalling ladder between UE, gNodeB, AMF, SMF and UPF, with failed messages in red"></a>
+<p><b>Signalling ladder.</b> What the 5G functions said to each other while a gNodeB failed, was diagnosed and came back.</p>
+</td>
+<td width="50%" valign="top">
+<a href="docs/images/map-outage.jpg"><img src="docs/images/map-outage.jpg" alt="Network map with the Las Colinas site down and 0 of 8 UEs served"></a>
+<p><b>Network map.</b> The same outage by location. Las Colinas is down, and the harness is about to start.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/images/incident-replay.png"><img src="docs/images/incident-replay.png" alt="Incident replay paused with the gNodeB in red, beside the finding and the verified fix"></a>
+<p><b>Incident replay.</b> Scrub through any incident, with the finding, the evidence and the fix alongside.</p>
+</td>
+<td width="50%" valign="top">
+<a href="docs/images/harness-leaderboard.png"><img src="docs/images/harness-leaderboard.png" alt="Leaderboard comparing the rules and LLM harnesses on the same five faults"></a>
+<p><b>Harness leaderboard.</b> Each harness works alone on the same faults and is scored against the sealed answer key.</p>
+</td>
+</tr>
+</table>
+
+<sub>Map data: Esri, HERE, Garmin, USGS, EPA, NPS, © OpenStreetMap contributors.</sub>
 
 ## Quick start
 
