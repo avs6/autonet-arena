@@ -1,0 +1,17 @@
+# Exact audited legacy locations only; new occurrences must fail.
+# Never regenerate automatically or add an exception for a real credential.
+1b04143efca65e5fa97e4c0428c8e8353695b36d:frontend/dist/assets/index-L_KhNSV9.js:repository-literal-password:10
+2e34f2b415426e461b090c40fa3ef406bd9040c7:frontend/dist/assets/index-CiNqEOBH.js:repository-literal-password:179
+316233ce416313f0c83e2a8442732950b5d64dba:frontend/dist/assets/index-DNG_ee5v.js:repository-literal-password:10
+4028d239f7ba3bd86377629074f2eff086bea060:frontend/dist/assets/index-L_KhNSV9.js:repository-literal-password:10
+4b24d72e4c72a6a0131578e7af613bf708965da1:lab/templates/ue.yaml:generic-api-key:4
+5915065f5e1b423471ee819c72a9970d8b1b340c:frontend/dist/assets/index-DgFVBeIq.js:repository-literal-password:10
+7edf355735f3329297ce266969f64f6802fbca98:frontend/dist/assets/index-Bxp_bNRo.js:repository-literal-password:179
+93a13ba1332c2c32293878add3586885a20319e2:frontend/dist/assets/index-9oB5Sg1F.js:repository-literal-password:10
+93e5d8d95918a223e81d7f50e42a4eb9271a786a:frontend/dist/assets/index-1nnwlaHj.js:repository-literal-password:10
+93e5d8d95918a223e81d7f50e42a4eb9271a786a:frontend/src/views/Agents.tsx:repository-literal-password:23
+9aa3d950d9ea6279d64a56501d8f171a1168dc76:frontend/dist/assets/index-BJlrUaQG.js:repository-literal-password:10
+a1e3c7bb7a69db4dcc1d596aa7e1968c75464c03:frontend/dist/assets/index-Bo3TuLd9.js:repository-literal-password:10
+c147377b656ad7fe9f981f25363bb071f13dad3a:frontend/dist/assets/index-DaGmsJ0P.js:repository-literal-password:179
+d800c3b80ed238aa12ba0ec8d823ff282762c14d:lab/ue.yaml:generic-api-key:4
+ea07c0aa04f2f727ed1297b7ab248ced36669fc7:frontend/dist/assets/index-5FNRdml7.js:repository-literal-password:10
