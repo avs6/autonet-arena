@@ -8,4 +8,4 @@ PyYAML==6.0.4
 uvicorn==0.56.0
 websockets==17.4
 # development
-pytest==8.4.2
+pytest==9.0.3
